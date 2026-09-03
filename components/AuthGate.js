@@ -1,8 +1,5 @@
-// FILE LOCATION: oudane/components/AuthGate.js
-// Create the "components" folder yourself — next to "app" and "lib".
-//
-// Shows a login screen until someone signs in, then shows the app.
-// Everything below it can assume there is a signed-in staff member.
+// FILE: oudane/components/AuthGate.js  — REPLACE WHOLE FILE
+// Same logic as before, restyled to the light palette.
 
 'use client';
 
@@ -28,46 +25,35 @@ export default function AuthGate({ children }) {
 
   async function signIn(e) {
     e.preventDefault();
-    setBusy(true);
-    setError('');
+    setBusy(true); setError('');
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) setError(error.message);
     setBusy(false);
   }
 
-  if (checking) {
-    return <div className="p-8 text-center text-stone-500">Loading…</div>;
-  }
+  if (checking) return <div className="p-8 text-center text-muted">Loading…</div>;
 
   if (!session) {
     return (
       <div className="flex min-h-screen items-center justify-center px-6">
         <div className="w-full max-w-sm">
-          <h1 className="mb-1 text-3xl font-semibold tracking-tight text-amber-300">OUDANE</h1>
-          <p className="mb-8 text-sm text-stone-500">Sign in to start billing.</p>
-
+          <h1 className="mb-1 text-3xl font-semibold tracking-tight text-text">OUDANE</h1>
+          <p className="mb-8 text-sm text-muted">Sign in to start billing.</p>
           <form onSubmit={signIn} className="space-y-3">
             <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email"
-              autoComplete="username"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-4 py-3 text-stone-100 outline-none focus:border-amber-500"
+              type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+              placeholder="Email" autoComplete="username"
+              className="w-full rounded-lg border border-line bg-surface px-4 py-3.5 text-base outline-none focus:border-accent"
             />
             <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              autoComplete="current-password"
-              className="w-full rounded-lg border border-stone-700 bg-stone-900 px-4 py-3 text-stone-100 outline-none focus:border-amber-500"
+              type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password" autoComplete="current-password"
+              className="w-full rounded-lg border border-line bg-surface px-4 py-3.5 text-base outline-none focus:border-accent"
             />
-            {error && <p className="text-sm text-red-400">{error}</p>}
+            {error && <p className="text-sm text-warn">{error}</p>}
             <button
-              type="submit"
-              disabled={busy}
-              className="w-full rounded-lg bg-amber-500 py-3 font-semibold text-stone-950 disabled:opacity-50"
+              type="submit" disabled={busy}
+              className="w-full rounded-lg bg-accent py-3.5 font-semibold text-text disabled:opacity-50"
             >
               {busy ? 'Signing in…' : 'Sign in'}
             </button>

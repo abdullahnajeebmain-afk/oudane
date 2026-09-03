@@ -1,26 +1,40 @@
+/* FILE LOCATION: oudane/app/globals.css  — REPLACE the whole file.
+   Tailwind v4: @theme turns these into real utility classes.
+   bg-paper, bg-surface, border-line, text-muted, bg-accent, text-accent-deep. */
+
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+@theme {
+  --color-paper: #FAF7F2;
+  --color-surface: #FFFFFF;
+  --color-surface-2: #F2ECE2;
+  --color-line: #E2D9CB;
+  --color-text: #1A1613;
+  --color-muted: #6E6459;
+  --color-accent: #D9A441;
+  --color-accent-deep: #8A5F0F;
+  --color-accent-tint: #FCF3E2;
+  --color-accent-line: #E8D3A6;
+  --color-ok: #2F6B3F;
+  --color-warn: #A83A32;
+
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+html, body {
+  background: var(--color-paper);
+  color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
+/* Numerals never shift width as they update. */
+.nums { font-variant-numeric: tabular-nums; }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/* Kill number-input spinners — staff use the numeric keypad. */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* Motion here is functional, not decorative. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
 }
