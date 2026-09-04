@@ -18,7 +18,7 @@
   --color-ok: #2F6B3F;
   --color-warn: #A83A32;
 
-  --font-sans: var(--font-plex), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 html, body {
