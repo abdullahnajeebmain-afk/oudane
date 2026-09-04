@@ -87,15 +87,41 @@ Return the challenge as **plain text** if the token matches, else 403.
 
 Order matters:
 
-1. **Return 200 immediately.** Meta retries if the response is slow, and a model
-   call takes seconds. Acknowledge first, process after. In a Next.js route:
-   kick off the work without awaiting it, then return the response.
+1. **Return 200 immediately, then finish the work with `after()`.** Meta retries
+   if the response is slow, and a model call takes seconds. Acknowledge first,
+   process after.
+
+   Do **not** start the work without awaiting it and then return. On Vercel the
+   function is torn down once the response is sent, so a detached promise is
+   killed part-way through and the customer silently gets no reply. It works
+   under `next dev`, because that process stays alive, so the bug only shows up
+   once deployed. Use `after` from `next/server`, which keeps the invocation
+   alive until the callback finishes:
+
+   ```js
+   import { after } from 'next/server';
+
+   export async function POST(req) {
+     const body = await req.json();
+     after(() => handleMessage(body));   // runs after the 200 is sent
+     return new Response('OK', { status: 200 });
+   }
+   ```
+
+   `after` runs inside the route's max duration. The button flow is fast enough
+   for the default; when the Phase 2 classifier lands, raise it with the
+   `maxDuration` route segment export.
+
 2. Extract `entry[0].changes[0].value.messages[0]`. Ignore `statuses` payloads —
    those are delivery receipts, not messages.
 3. Normalise the sender's number to **10 digits** (strip the `91` country code)
    so it matches `customers.phone`.
 4. Insert into `wa_messages`. **A duplicate `wa_message_id` means Meta retried —
-   stop processing, it has already been handled.**
+   stop processing, it has already been handled.** Retries can be genuinely
+   concurrent, so let the unique constraint on `wa_message_id` decide the winner:
+   insert first and bail out on a duplicate-key error, rather than selecting to
+   check and then inserting. A select-then-insert races, and the customer gets
+   two replies.
 5. Load or create the `wa_conversations` row. Set `last_inbound_at = now()`.
 6. Run the state machine below.
 7. Send the reply, and record it in `wa_messages` with `direction = 'out'`.
