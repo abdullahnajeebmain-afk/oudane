@@ -255,6 +255,10 @@ export default function InventoryPage() {
     </div>
   );
 
+  // The measuring window grows with history until it reaches 30 days, so the
+  // column heading has to say what it actually covers rather than claim 30.
+  const windowDays = Math.round(Number(supplies[0]?.window_days) || 30);
+
   const supplyTable = (list) => (
     <div className="overflow-hidden rounded-lg border border-line bg-surface">
       <table className="w-full border-collapse">
@@ -263,7 +267,7 @@ export default function InventoryPage() {
             <th className="w-[40%] border-b border-line bg-paper px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
               Item
             </th>
-            {['Stock', 'Used in 30 days', 'Last restocked'].map((h) => (
+            {['Stock', `Used in ${windowDays} days`, 'Last restocked'].map((h) => (
               <th key={h} className="border-b border-line bg-paper px-3.5 py-2.5 text-right text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
                 {h}
               </th>
@@ -285,7 +289,7 @@ export default function InventoryPage() {
                 {supplyQty(s)}
               </td>
               <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
-                {Math.round(s.used_30d || 0).toLocaleString('en-IN')}
+                {Math.round(s.used_window || 0).toLocaleString('en-IN')}
                 {s.unit === 'ml' ? ' ml' : ''}
               </td>
               <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
@@ -627,8 +631,8 @@ function SupplySheet({ row, onClose, onSaved, variant = 'sheet', low, lastRestoc
           <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Details</p>
           <div className="border-t border-line">
             <Stat
-              label="Used in last 30 days"
-              value={`${Math.round(row.used_30d || 0).toLocaleString('en-IN')}${row.unit === 'ml' ? ' ml' : ''}`}
+              label={`Used in last ${Math.round(Number(row.window_days) || 30)} days`}
+              value={`${Math.round(row.used_window || 0).toLocaleString('en-IN')}${row.unit === 'ml' ? ' ml' : ''}`}
             />
             <Stat
               label="Counted in"
