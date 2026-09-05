@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OUDANE — bill screen, desktop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FAF7F2; --surface:#FFFFFF; --surface2:#F2ECE2; --line:#E2D9CB;
+    --text:#1A1613; --muted:#6E6459; --accent:#D9A441; --deep:#8A5F0F;
+    --tint:#FCF3E2; --tintline:#E8D3A6; --warn:#A83A32;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,system-ui,sans-serif;background:#E8E2D8;color:var(--text);
+       -webkit-font-smoothing:antialiased;padding:24px}
+  .nums{font-variant-numeric:tabular-nums}
+  .app{max-width:1440px;min-width:1120px;margin:0 auto;height:820px;display:flex;
+       background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+  /* nav */
+  .nav{width:196px;background:var(--surface);border-right:1px solid var(--line);
+       display:flex;flex-direction:column;padding:24px 14px}
+  .brand{font-size:20px;font-weight:700;letter-spacing:-.02em;padding:0 10px;margin-bottom:30px}
+  .navitem{padding:11px 12px;font-size:15px;font-weight:500;color:var(--muted);
+           border-radius:8px;margin-bottom:4px;cursor:pointer}
+  .navitem.on{background:var(--tint);border:1px solid var(--tintline);color:var(--deep);font-weight:600}
+  .navfoot{border-top:1px solid var(--line);padding-top:14px}
+
+  /* fragrances */
+  .picker{flex:1;min-width:0;padding:24px 22px;overflow-y:auto}
+  .search{background:var(--surface);border:1px solid var(--line);border-radius:8px;
+          padding:14px 16px;margin-bottom:18px;font-size:15px;color:#A69A8B}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:20px}
+  .frag{background:var(--surface);border:1px solid var(--line);border-radius:8px;
+        padding:16px 13px;font-size:15px;font-weight:500;cursor:pointer}
+  .frag:hover{border-color:var(--accent)}
+
+  /* customer */
+  .cust{width:308px;border-left:1px solid var(--line);padding:24px 0;overflow-y:auto}
+  .pad{padding:0 18px}
+  .phonebox{background:var(--tint);border:1px solid var(--tintline);border-radius:8px;
+            padding:14px;margin:8px 0 10px}
+  .phone{font-size:27px;font-weight:500;letter-spacing:.02em;margin-bottom:4px}
+  .cname{font-size:15px;font-weight:600;color:var(--deep)}
+  .decline{font-size:13px;color:var(--muted);text-decoration:underline;cursor:pointer}
+  .hrow{padding:11px 18px;border-bottom:1px solid var(--line);
+        display:flex;justify-content:space-between;align-items:baseline}
+
+  /* bill */
+  .bill{width:392px;background:var(--surface);border-left:1px solid var(--line);
+        display:flex;flex-direction:column}
+  .billhead{padding:24px 18px 14px;border-bottom:1px solid var(--line);
+            display:flex;align-items:baseline;justify-content:space-between}
+  .line{padding:14px 18px;border-bottom:1px solid var(--line)}
+  .sizes{display:flex;gap:6px}
+  .size{background:var(--paper);border:1px solid var(--line);border-radius:6px;
+        padding:6px 13px;font-size:13px;color:var(--muted);cursor:pointer}
+  .size.on{background:var(--accent);border-color:var(--accent);color:var(--text);font-weight:500}
+  .step{display:flex;align-items:center;gap:2px}
+  .step b{background:var(--paper);border:1px solid var(--line);border-radius:6px;
+          width:34px;height:32px;display:flex;align-items:center;justify-content:center;
+          font-size:16px;font-weight:400;cursor:pointer}
+  .foot{border-top:1px solid var(--line);padding:16px 18px 20px}
+  .pay{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+  .paybtn{background:var(--paper);border:1px solid var(--line);border-radius:8px;
+          padding:12px 0;text-align:center;font-size:15px;font-weight:500;cursor:pointer}
+  .paybtn.on{background:var(--accent);border-color:var(--accent);font-weight:600}
+  .cta{background:var(--accent);border-radius:8px;padding:16px 0;text-align:center;
+       font-size:16px;font-weight:600;cursor:pointer}
+  .note{max-width:1440px;min-width:1120px;margin:14px auto 0;font-size:13px;color:#6E6459}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ── nav ─────────────────────────────────────────── -->
+  <div class="nav">
+    <div class="brand">OUDANE</div>
+    <div class="navitem on">Bill</div>
+    <div class="navitem">Inventory</div>
+    <div class="navitem">Sales</div>
+    <div class="navitem">More</div>
+    <div style="flex:1"></div>
+    <div class="navfoot">
+      <div style="font-size:13px;font-weight:500;padding:0 12px">Imran</div>
+      <div style="font-size:12px;color:var(--muted);padding:2px 12px 0;cursor:pointer">Sign out</div>
+    </div>
+  </div>
+
+  <!-- ── fragrance picker ────────────────────────────── -->
+  <div class="picker">
+    <div class="search">Search 42 fragrances</div>
+
+    <div class="lbl" style="margin-bottom:10px">Top sellers</div>
+    <div class="grid">
+      <div class="frag">Amber Noir</div>
+      <div class="frag">Oud Muattar</div>
+      <div class="frag">Musk Abiyad</div>
+      <div class="frag">Sultan Blue</div>
+      <div class="frag">White Oud</div>
+      <div class="frag">Rose Taifi</div>
+    </div>
+
+    <div class="lbl" style="margin-bottom:10px">All fragrances</div>
+    <div class="grid">
+      <div class="frag">Bakhoor Royale</div>
+      <div class="frag">Citrus Cologne</div>
+      <div class="frag">Jannat Firdaus</div>
+      <div class="frag">Leather Dark</div>
+      <div class="frag">Sandal Attar</div>
+      <div class="frag">Vanilla Warm</div>
+      <div class="frag">Aqua Marine</div>
+      <div class="frag">Black Musk</div>
+      <div class="frag">Saffron Oud</div>
+    </div>
+  </div>
+
+  <!-- ── customer ────────────────────────────────────── -->
+  <div class="cust">
+    <div class="pad">
+      <div class="lbl">Customer</div>
+      <div class="phonebox">
+        <div class="phone nums">9876543210</div>
+        <div class="cname">Rahul Kulkarni</div>
+      </div>
+      <div class="decline">Customer declined to share</div>
+      <div class="lbl" style="margin:24px 0 8px">Bought before</div>
+    </div>
+
+    <div style="border-top:1px solid var(--line)">
+      <div class="hrow">
+        <div>
+          <div style="font-size:14px;font-weight:500">Oud Muattar</div>
+          <div class="nums" style="font-size:12px;color:var(--muted)">50ml · 2 Aug</div>
+        </div>
+        <span class="nums" style="font-size:13px;color:var(--muted)">₹650</span>
+      </div>
+      <div class="hrow">
+        <div>
+          <div style="font-size:14px;font-weight:500">Amber Noir</div>
+          <div class="nums" style="font-size:12px;color:var(--muted)">100ml · 14 Jun</div>
+        </div>
+        <span class="nums" style="font-size:13px;color:var(--muted)">₹950</span>
+      </div>
+      <div class="hrow">
+        <div>
+          <div style="font-size:14px;font-weight:500">Oud Muattar</div>
+          <div class="nums" style="font-size:12px;color:var(--muted)">50ml · 3 May</div>
+        </div>
+        <span class="nums" style="font-size:13px;color:var(--muted)">₹650</span>
+      </div>
+    </div>
+    <div class="nums" style="padding:12px 18px;font-size:12px;color:var(--muted)">
+      3 visits · ₹2,250 total
+    </div>
+  </div>
+
+  <!-- ── bill ────────────────────────────────────────── -->
+  <div class="bill">
+    <div class="billhead">
+      <span style="font-size:17px;font-weight:600">This bill</span>
+      <span class="nums" style="font-size:13px;color:var(--muted)">#1047</span>
+    </div>
+
+    <div style="flex:1;overflow-y:auto">
+      <div class="line">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px">
+          <span style="font-size:15px;font-weight:500">Oud Muattar</span>
+          <span class="nums" style="font-size:15px;font-weight:500">₹1,300</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div class="sizes"><span class="size on">50ml</span><span class="size">100ml</span></div>
+          <div class="step"><b>−</b><span class="nums" style="width:34px;text-align:center;font-size:15px;font-weight:500">2</span><b>+</b></div>
+        </div>
+      </div>
+
+      <div class="line">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:10px">
+          <span style="font-size:15px;font-weight:500">Rose Taifi</span>
+          <span class="nums" style="font-size:15px;font-weight:500">₹1,250</span>
+        </div>
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div class="sizes"><span class="size">50ml</span><span class="size on">100ml</span></div>
+          <div class="step"><b>−</b><span class="nums" style="width:34px;text-align:center;font-size:15px;font-weight:500">1</span><b>+</b></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="foot">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:14px">
+        <span style="font-size:14px;color:var(--muted)">3 bottles</span>
+        <span class="nums" style="font-size:27px;font-weight:600">₹2,550</span>
+      </div>
+      <div class="lbl" style="margin-bottom:8px">Payment</div>
+      <div class="pay">
+        <div class="paybtn on">Cash</div>
+        <div class="paybtn">UPI</div>
+      </div>
+      <div class="cta">Complete sale</div>
+    </div>
+  </div>
+
+</div>
+
+<p class="note">
+  Desktop layout · 1120px minimum. Below that the app falls back to the mobile
+  single-column view with the bottom nav.
+</p>
+
+</body>
+</html>

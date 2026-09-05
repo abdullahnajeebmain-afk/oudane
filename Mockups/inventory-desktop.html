@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OUDANE — inventory, desktop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FAF7F2; --surface:#FFFFFF; --surface2:#F2ECE2; --line:#E2D9CB;
+    --text:#1A1613; --muted:#6E6459; --accent:#D9A441; --deep:#8A5F0F;
+    --tint:#FCF3E2; --tintline:#E8D3A6; --warn:#A83A32; --ok:#2F6B3F;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,system-ui,sans-serif;background:#E8E2D8;color:var(--text);
+       -webkit-font-smoothing:antialiased;padding:24px}
+  .nums{font-variant-numeric:tabular-nums}
+  .app{max-width:1440px;min-width:1120px;margin:0 auto;height:820px;display:flex;
+       background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+  .nav{width:196px;background:var(--surface);border-right:1px solid var(--line);
+       display:flex;flex-direction:column;padding:24px 14px}
+  .brand{font-size:20px;font-weight:700;letter-spacing:-.02em;padding:0 10px;margin-bottom:30px}
+  .navitem{padding:11px 12px;font-size:15px;font-weight:500;color:var(--muted);
+           border-radius:8px;margin-bottom:4px;cursor:pointer}
+  .navitem.on{background:var(--tint);border:1px solid var(--tintline);color:var(--deep);font-weight:600}
+  .navfoot{border-top:1px solid var(--line);padding-top:14px}
+
+  .main{flex:1;min-width:0;padding:24px 22px;overflow-y:auto}
+  .head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:18px}
+  h1{font-size:23px;font-weight:600;letter-spacing:-.02em}
+  .add{background:var(--surface);border:1px solid #D3C7B4;border-radius:8px;
+       padding:10px 16px;font-size:14px;font-weight:600;color:var(--text);cursor:pointer}
+  .add:hover{background:var(--surface2);border-color:var(--accent)}
+
+  .seg{display:inline-grid;grid-template-columns:auto auto;gap:4px;background:var(--surface2);
+       border-radius:8px;padding:4px;margin-bottom:14px}
+  .seg div{padding:9px 22px;text-align:center;font-size:14px;font-weight:500;
+           color:var(--muted);border-radius:6px;cursor:pointer}
+  .seg div.on{background:var(--surface);border:1px solid var(--line);color:var(--text);font-weight:600}
+
+  .search{background:var(--surface);border:1px solid var(--line);border-radius:8px;
+          padding:13px 16px;margin-bottom:16px;font-size:15px;color:#A69A8B}
+
+  table{width:100%;border-collapse:collapse;background:var(--surface);
+        border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  th{text-align:left;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+     color:var(--muted);font-weight:500;padding:11px 14px;border-bottom:1px solid var(--line);
+     background:var(--paper)}
+  td{padding:13px 14px;border-bottom:1px solid var(--line);font-size:15px}
+  tr:last-child td{border-bottom:none}
+  tr.sel td{background:var(--tint)}
+  tr:hover td{background:var(--surface2);cursor:pointer}
+  tr.sel:hover td{background:var(--tint)}
+  .r{text-align:right}
+  .low{color:var(--warn);font-weight:500}
+
+  .loss{margin-top:16px;background:var(--surface);border:1px solid #D3C7B4;
+        border-radius:8px;padding:13px 0;text-align:center;font-size:15px;
+        font-weight:600;color:var(--text);cursor:pointer}
+  .loss:hover{background:var(--surface2);border-color:var(--accent)}
+  .act{display:flex;justify-content:space-between;padding:6px 0;font-size:13px}
+
+  /* side panel */
+  .side{width:352px;background:var(--surface);border-left:1px solid var(--line);
+        padding:24px 20px;overflow-y:auto}
+  .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}
+  .preset{background:var(--accent);border-radius:8px;padding:14px 0;text-align:center;
+          font-size:15px;font-weight:600;cursor:pointer}
+  .field{background:var(--paper);border:1px solid var(--line);border-radius:8px;
+         padding:12px 14px;font-size:15px}
+  /* Buttons sit on a fill that contrasts with their container, not just a
+     border. A white button on a white panel reads as a label, however neat
+     the outline is. */
+  .btn{background:var(--paper);border:1px solid #D3C7B4;border-radius:8px;
+       padding:14px 0;text-align:center;font-size:15px;font-weight:600;
+       color:var(--text);cursor:pointer}
+  .btn:hover{background:var(--surface2);border-color:var(--accent)}
+  .btn.danger{background:#FBF1F0;border-color:rgba(168,58,50,.45);color:var(--warn)}
+  .btn.danger:hover{background:#F7E7E5;border-color:var(--warn)}
+  .stat{display:flex;justify-content:space-between;padding:8px 0;font-size:14px;
+        border-bottom:1px solid var(--line)}
+  .note{max-width:1440px;min-width:1120px;margin:14px auto 0;font-size:13px;color:#6E6459}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <div class="nav">
+    <div class="brand">OUDANE</div>
+    <div class="navitem">Bill</div>
+    <div class="navitem on">Inventory</div>
+    <div class="navitem">Sales</div>
+    <div class="navitem">More</div>
+    <div style="flex:1"></div>
+    <div class="navfoot">
+      <div style="font-size:13px;font-weight:500;padding:0 12px">Imran</div>
+      <div style="font-size:12px;color:var(--muted);padding:2px 12px 0;cursor:pointer">Sign out</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="head">
+      <h1>Inventory</h1>
+      <span class="add">+ Add fragrance</span>
+    </div>
+
+    <div class="seg">
+      <div>Low stock · 3</div>
+      <div class="on">All · 42</div>
+    </div>
+
+    <div class="search">Search fragrances</div>
+
+    <table>
+      <tr>
+        <th style="width:34%">Fragrance</th>
+        <th class="r">Stock</th>
+        <th class="r">50ml</th>
+        <th class="r">100ml</th>
+        <th class="r">Oil %</th>
+        <th class="r">Sold this month</th>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Amber Noir</td>
+        <td class="r nums low">240 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹650</td>
+        <td class="r nums" style="color:var(--muted)">₹950</td>
+        <td class="r nums" style="color:var(--muted)">25%</td>
+        <td class="r nums" style="font-weight:500">14</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Bakhoor Royale</td>
+        <td class="r nums" style="color:var(--muted)">760 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹850</td>
+        <td class="r nums" style="color:var(--muted)">₹1,250</td>
+        <td class="r nums" style="color:var(--muted)">30%</td>
+        <td class="r nums" style="font-weight:500">3</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Jannat Al Firdaus</td>
+        <td class="r nums" style="color:var(--muted)">1,450 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹650</td>
+        <td class="r nums" style="color:var(--muted)">₹950</td>
+        <td class="r nums" style="color:var(--muted)">25%</td>
+        <td class="r nums" style="font-weight:500">2</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Musk Abiyad</td>
+        <td class="r nums" style="color:var(--muted)">920 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹650</td>
+        <td class="r nums" style="color:var(--muted)">₹950</td>
+        <td class="r nums" style="color:var(--muted)">25%</td>
+        <td class="r nums" style="font-weight:500">9</td>
+      </tr>
+      <tr class="sel">
+        <td style="font-weight:500">Oud Muattar</td>
+        <td class="r nums low">125 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹650</td>
+        <td class="r nums" style="color:var(--muted)">₹950</td>
+        <td class="r nums" style="color:var(--muted)">30%</td>
+        <td class="r nums" style="font-weight:500">11</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Rose Taifi</td>
+        <td class="r nums" style="color:var(--muted)">580 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹850</td>
+        <td class="r nums" style="color:var(--muted)">₹1,250</td>
+        <td class="r nums" style="color:var(--muted)">30%</td>
+        <td class="r nums" style="font-weight:500">7</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Sandal Attar</td>
+        <td class="r nums low">90 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹850</td>
+        <td class="r nums" style="color:var(--muted)">₹1,250</td>
+        <td class="r nums" style="color:var(--muted)">30%</td>
+        <td class="r nums" style="font-weight:500">1</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Sultan Blue</td>
+        <td class="r nums" style="color:var(--muted)">640 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹650</td>
+        <td class="r nums" style="color:var(--muted)">₹950</td>
+        <td class="r nums" style="color:var(--muted)">25%</td>
+        <td class="r nums" style="font-weight:500">6</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">White Oud</td>
+        <td class="r nums" style="color:var(--muted)">1,120 ml</td>
+        <td class="r nums" style="color:var(--muted)">₹650</td>
+        <td class="r nums" style="color:var(--muted)">₹950</td>
+        <td class="r nums" style="color:var(--muted)">25%</td>
+        <td class="r nums" style="font-weight:500">5</td>
+      </tr>
+    </table>
+
+    <div class="loss">Report a loss</div>
+
+    <div class="lbl" style="margin:22px 0 8px">Recent stock changes</div>
+    <div>
+      <div class="act">
+        <span>White Oud <b style="color:var(--ok)" class="nums">+1000 ml</b></span>
+        <span style="color:var(--muted)">Imran · today</span>
+      </div>
+      <div class="act">
+        <span>Rose Taifi <b style="color:var(--warn)" class="nums">−250 ml</b>
+          <span style="color:var(--muted)">broken</span></span>
+        <span style="color:var(--muted)">Imran · 2 Sep</span>
+      </div>
+      <div class="act">
+        <span>Musk Abiyad <b style="color:var(--ok)" class="nums">+500 ml</b></span>
+        <span style="color:var(--muted)">Owner · 30 Aug</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── side panel ─────────────────────────────────── -->
+  <div class="side">
+    <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:4px">
+      <span style="font-size:19px;font-weight:600">Oud Muattar</span>
+      <span style="font-size:18px;color:var(--muted);cursor:pointer">×</span>
+    </div>
+    <div class="nums low" style="font-size:14px;margin-bottom:24px">125 ml approx · running low</div>
+
+    <div class="lbl" style="margin-bottom:8px">Add stock</div>
+    <div class="presets">
+      <div class="preset nums">+250</div>
+      <div class="preset nums">+500</div>
+      <div class="preset nums">+1000</div>
+    </div>
+    <div style="display:flex;gap:8px;margin-bottom:26px">
+      <div class="field" style="flex:1;color:#A69A8B">Other amount</div>
+      <div class="btn" style="padding:12px 20px">Add</div>
+    </div>
+
+    <div class="lbl" style="margin-bottom:8px">Details</div>
+    <div style="border-top:1px solid var(--line);margin-bottom:22px">
+      <div class="stat"><span style="color:var(--muted)">Price 50 ml</span><span class="nums" style="font-weight:500">₹650</span></div>
+      <div class="stat"><span style="color:var(--muted)">Price 100 ml</span><span class="nums" style="font-weight:500">₹950</span></div>
+      <div class="stat"><span style="color:var(--muted)">Oil concentration</span><span class="nums" style="font-weight:500">30%</span></div>
+      <div class="stat"><span style="color:var(--muted)">Sold this month</span><span class="nums" style="font-weight:500">11 bottles</span></div>
+      <div class="stat" style="border-bottom:none"><span style="color:var(--muted)">Last restocked</span><span class="nums" style="font-weight:500">18 Aug</span></div>
+    </div>
+
+    <div class="lbl" style="margin-bottom:8px">Manage</div>
+    <div class="btn" style="margin-bottom:8px">Edit price and oil %</div>
+    <div class="btn danger">Deactivate fragrance</div>
+  </div>
+
+</div>
+
+<p class="note">
+  Desktop layout · 1120px minimum. The side panel stays open while you work down
+  the list — click another row and it swaps without closing.
+</p>
+
+</body>
+</html>

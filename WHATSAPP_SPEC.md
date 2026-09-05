@@ -87,41 +87,15 @@ Return the challenge as **plain text** if the token matches, else 403.
 
 Order matters:
 
-1. **Return 200 immediately, then finish the work with `after()`.** Meta retries
-   if the response is slow, and a model call takes seconds. Acknowledge first,
-   process after.
-
-   Do **not** start the work without awaiting it and then return. On Vercel the
-   function is torn down once the response is sent, so a detached promise is
-   killed part-way through and the customer silently gets no reply. It works
-   under `next dev`, because that process stays alive, so the bug only shows up
-   once deployed. Use `after` from `next/server`, which keeps the invocation
-   alive until the callback finishes:
-
-   ```js
-   import { after } from 'next/server';
-
-   export async function POST(req) {
-     const body = await req.json();
-     after(() => handleMessage(body));   // runs after the 200 is sent
-     return new Response('OK', { status: 200 });
-   }
-   ```
-
-   `after` runs inside the route's max duration. The button flow is fast enough
-   for the default; when the Phase 2 classifier lands, raise it with the
-   `maxDuration` route segment export.
-
+1. **Return 200 immediately.** Meta retries if the response is slow, and a model
+   call takes seconds. Acknowledge first, process after. In a Next.js route:
+   kick off the work without awaiting it, then return the response.
 2. Extract `entry[0].changes[0].value.messages[0]`. Ignore `statuses` payloads —
    those are delivery receipts, not messages.
 3. Normalise the sender's number to **10 digits** (strip the `91` country code)
    so it matches `customers.phone`.
 4. Insert into `wa_messages`. **A duplicate `wa_message_id` means Meta retried —
-   stop processing, it has already been handled.** Retries can be genuinely
-   concurrent, so let the unique constraint on `wa_message_id` decide the winner:
-   insert first and bail out on a duplicate-key error, rather than selecting to
-   check and then inserting. A select-then-insert races, and the customer gets
-   two replies.
+   stop processing, it has already been handled.**
 5. Load or create the `wa_conversations` row. Set `last_inbound_at = now()`.
 6. Run the state machine below.
 7. Send the reply, and record it in `wa_messages` with `direction = 'out'`.
@@ -226,6 +200,41 @@ Reads `v_wa_inbox`. Conversations with `needs_attention` first.
 Sending a reply posts a text message and inserts a `wa_messages` row with
 `direction = 'out'`.
 
+## 9b. Message templates to submit early
+
+Templates need Meta approval before they can be sent. Approval takes minutes to
+hours and **first-attempt rejections are common**, so submit these during the
+build rather than on the day they are needed.
+
+### `reservation_followup` — Utility
+
+The only template that is genuinely required. A confirmed reservation nobody
+collected is the warmest lead in the system: they chose a specific fragrance and
+a specific size and said yes. But by the time it is clear they are not coming —
+three or four days — the 24-hour window has closed, so free text is blocked and
+only a template will send.
+
+```
+Hi {{1}}, we set aside your {{2}} in {{3}} but haven't seen you at the shop.
+It's still available if you would like it — just reply and we will keep it ready.
+```
+
+`{{1}}` first name · `{{2}}` fragrance · `{{3}}` size.
+
+**Submit as Utility, not Marketing.** Utility is ₹0.1150 against ₹0.8631 — a
+7.5× difference — and a follow-up about a transaction the customer initiated
+qualifies. Adding anything promotional ("check out our new arrivals") gets it
+reclassified or rejected. Mention only what they reserved.
+
+**Send once.** A second message about an abandoned reservation is where blocks
+come from, and blocks damage the number's quality rating. Sending it also
+**closes** the reservation — it is a parting message, not a hold. If they reply,
+that is a fresh inbound message, which reopens the window and lets staff talk
+freely.
+
+Rejection causes to avoid: variables at the very start or end of the message,
+missing sample values, ALL CAPS, heavy emoji, or vague filler content.
+
 ## 10. Reservations screen
 
 Reads `v_reservations`.
@@ -233,9 +242,18 @@ Reads `v_reservations`.
 - Filter: Open (`requested` + `confirmed`) / All
 - Row: customer, fragrance, size, when, `can_make` warning if there is not
   enough oil
-- Actions: Confirm · Mark collected · Cancel
-- **Marking collected does not create a sale.** Staff ring it on the bill screen.
-  Optionally offer a shortcut that opens the bill screen pre-filled.
+- Actions: Confirm · Bill it now · Cancel
+- Cancelling asks **why**: out of stock, didn't collect, customer cancelled,
+  entered by mistake. The reason picks the message, and the message is shown and
+  editable before sending. "Entered by mistake" sends nothing. "Didn't collect"
+  uses the `reservation_followup` template above, because the window will have
+  closed by then.
+- **"Bill it now" is how a reservation becomes a sale.** It opens the bill screen
+  with the customer and the item already added; staff confirm payment as normal.
+  Completing that sale sets `reservations.status = 'collected'` and writes
+  `reservations.sale_id`, which is what makes conversion measurable. There is no
+  separate "mark collected" action — a reservation that produced no sale was
+  never collected.
 
 ## 11. Phase 2 — the classifier
 

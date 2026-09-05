@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OUDANE — sales, desktop (owner)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#FAF7F2; --surface:#FFFFFF; --surface2:#F2ECE2; --line:#E2D9CB;
+    --text:#1A1613; --muted:#6E6459; --accent:#D9A441; --deep:#8A5F0F;
+    --tint:#FCF3E2; --tintline:#E8D3A6; --warn:#A83A32; --ok:#2F6B3F;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:Inter,system-ui,sans-serif;background:#E8E2D8;color:var(--text);
+       -webkit-font-smoothing:antialiased;padding:24px}
+  .nums{font-variant-numeric:tabular-nums}
+  .app{max-width:1440px;min-width:1120px;margin:0 auto;height:820px;display:flex;
+       background:var(--paper);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+
+  .nav{width:196px;background:var(--surface);border-right:1px solid var(--line);
+       display:flex;flex-direction:column;padding:24px 14px}
+  .brand{font-size:20px;font-weight:700;letter-spacing:-.02em;padding:0 10px;margin-bottom:30px}
+  .navitem{padding:11px 12px;font-size:15px;font-weight:500;color:var(--muted);
+           border-radius:8px;margin-bottom:4px;cursor:pointer}
+  .navitem.on{background:var(--tint);border:1px solid var(--tintline);color:var(--deep);font-weight:600}
+  .navfoot{border-top:1px solid var(--line);padding-top:14px}
+
+  .btn{background:var(--surface);border:1px solid #D3C7B4;border-radius:8px;
+       padding:10px 16px;text-align:center;font-size:14px;font-weight:600;
+       color:var(--text);cursor:pointer}
+  .btn:hover{background:var(--surface2);border-color:var(--accent)}
+  .btn.wide{display:block;width:100%;padding:14px 0;font-size:15px}
+  .btn.danger{background:#FBF1F0;border-color:rgba(168,58,50,.45);color:var(--warn)}
+  .btn.danger:hover{background:#F7E7E5;border-color:var(--warn)}
+
+  .main{flex:1;min-width:0;padding:24px 22px;overflow-y:auto}
+  .head{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+  h1{font-size:23px;font-weight:600;letter-spacing:-.02em}
+
+  .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}
+  .tile{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px}
+  .tile .v{font-size:26px;font-weight:600;margin-top:4px}
+  .tile .s{font-size:12px;color:var(--muted);margin-top:2px}
+  .tile.link{border-color:var(--accent);cursor:pointer;display:flex;
+             flex-direction:column;justify-content:space-between}
+  .tile.link:hover{background:var(--tint)}
+
+  .flagbar{background:rgba(168,58,50,.08);border:1px solid rgba(168,58,50,.4);
+           border-radius:8px;padding:13px 16px;margin-bottom:16px;
+           display:flex;justify-content:space-between;align-items:center;cursor:pointer}
+
+  .seg{display:inline-grid;grid-template-columns:repeat(3,auto);gap:4px;
+       background:var(--surface2);border-radius:8px;padding:4px;margin-bottom:14px}
+  .seg div{padding:9px 22px;text-align:center;font-size:14px;font-weight:500;
+           color:var(--muted);border-radius:6px;cursor:pointer}
+  .seg div.on{background:var(--surface);border:1px solid var(--line);color:var(--text);font-weight:600}
+
+  table{width:100%;border-collapse:collapse;background:var(--surface);
+        border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  th{text-align:left;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+     color:var(--muted);font-weight:500;padding:11px 14px;
+     border-bottom:1px solid var(--line);background:var(--paper)}
+  td{padding:13px 14px;border-bottom:1px solid var(--line);font-size:15px}
+  tr:last-child td{border-bottom:none}
+  tr:hover td{background:var(--surface2);cursor:pointer}
+  tr.sel td{background:var(--tint)}
+  tr.sel:hover td{background:var(--tint)}
+  .r{text-align:right}
+  .pill{background:rgba(168,58,50,.15);color:var(--warn);font-size:11px;font-weight:600;
+        padding:2px 7px;border-radius:4px;margin-left:8px}
+  .tag{font-size:12px;font-weight:500;color:var(--muted);border:1px solid var(--line);
+       border-radius:4px;padding:2px 7px}
+
+  .side{width:372px;background:var(--surface);border-left:1px solid var(--line);
+        padding:24px 20px;overflow-y:auto}
+  .flagbox{border:1px solid rgba(168,58,50,.35);background:rgba(168,58,50,.07);
+           border-radius:8px;padding:13px 14px;margin-bottom:20px}
+  .item{display:flex;justify-content:space-between;align-items:center;
+        padding:11px 12px;border-bottom:1px solid var(--line)}
+  .item:last-child{border-bottom:none}
+  .mini{background:#FBF1F0;border:1px solid rgba(168,58,50,.45);border-radius:6px;
+        padding:5px 10px;font-size:12px;font-weight:600;color:var(--warn);cursor:pointer}
+  .note{max-width:1440px;min-width:1120px;margin:14px auto 0;font-size:13px;color:#6E6459}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <div class="nav">
+    <div class="brand">OUDANE</div>
+    <div class="navitem">Bill</div>
+    <div class="navitem">Inventory</div>
+    <div class="navitem on">Sales</div>
+    <div class="navitem">More</div>
+    <div style="flex:1"></div>
+    <div class="navfoot">
+      <div style="font-size:13px;font-weight:500;padding:0 12px">Owner</div>
+      <div style="font-size:12px;color:var(--muted);padding:2px 12px 0;cursor:pointer">Sign out</div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="head">
+      <h1>Sales</h1>
+      <div class="btn">Export CSV</div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile">
+        <div class="lbl">Revenue today</div>
+        <div class="v nums" style="color:var(--deep)">₹2,550</div>
+        <div class="s nums">₹48,200 this month</div>
+      </div>
+      <div class="tile">
+        <div class="lbl">Bottles today</div>
+        <div class="v nums">3</div>
+        <div class="s nums">112 this month</div>
+      </div>
+      <div class="tile">
+        <div class="lbl">Cash / UPI today</div>
+        <div class="v nums">₹1,300 <span style="color:var(--muted);font-weight:500">/</span> ₹1,250</div>
+        <div class="s">drawer should match the cash figure</div>
+      </div>
+    </div>
+
+    <div class="tiles">
+      <div class="tile">
+        <div class="lbl">Customers</div>
+        <div class="v nums">168</div>
+        <div class="s nums">71% of sales captured, 30 days</div>
+      </div>
+      <div class="tile link">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <span class="lbl">Top seller</span>
+            <span style="color:var(--deep);font-size:16px">›</span>
+          </div>
+          <div style="font-size:19px;font-weight:600;margin-top:4px">Amber Noir</div>
+        </div>
+        <div class="s nums">14 sold · see all</div>
+      </div>
+      <div class="tile">
+        <div class="lbl">Average bill</div>
+        <div class="v nums">₹834</div>
+        <div class="s nums">1.4 bottles per bill</div>
+      </div>
+    </div>
+
+    <div class="flagbar">
+      <span style="font-size:15px;font-weight:600;color:var(--warn)">1 bill flagged for review</span>
+      <span style="font-size:13px;color:var(--warn)">view</span>
+    </div>
+
+    <div class="seg">
+      <div class="on">Today</div>
+      <div>7 days</div>
+      <div>30 days</div>
+    </div>
+
+    <table>
+      <tr>
+        <th style="width:26%">Customer</th>
+        <th>Bill</th>
+        <th style="width:30%">Items</th>
+        <th>Payment</th>
+        <th>Time</th>
+        <th class="r">Total</th>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Rahul Kulkarni</td>
+        <td class="nums" style="color:var(--muted)">#1047</td>
+        <td style="color:var(--muted);font-size:14px">Oud Muattar ×2, Rose Taifi</td>
+        <td><span class="tag">CASH</span></td>
+        <td class="nums" style="color:var(--muted);font-size:14px">6:14 pm</td>
+        <td class="r nums" style="font-weight:600">₹2,550</td>
+      </tr>
+      <tr class="sel">
+        <td style="font-weight:500">Imran Shaikh<span class="pill">flagged</span></td>
+        <td class="nums" style="color:var(--muted)">#1046</td>
+        <td style="color:var(--muted);font-size:14px">Amber Noir 100ml</td>
+        <td><span class="tag">UPI</span></td>
+        <td class="nums" style="color:var(--muted);font-size:14px">4:02 pm</td>
+        <td class="r nums" style="font-weight:600">₹950</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Walk-in</td>
+        <td class="nums" style="color:var(--muted)">#1045</td>
+        <td style="color:var(--muted);font-size:14px">Musk Abiyad 50ml</td>
+        <td><span class="tag">CASH</span></td>
+        <td class="nums" style="color:var(--muted);font-size:14px">1:37 pm</td>
+        <td class="r nums" style="font-weight:600">₹650</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500">Farhan Ali</td>
+        <td class="nums" style="color:var(--muted)">#1044</td>
+        <td style="color:var(--muted);font-size:14px">Sultan Blue 100ml</td>
+        <td><span class="tag">UPI</span></td>
+        <td class="nums" style="color:var(--muted);font-size:14px">12:20 pm</td>
+        <td class="r nums" style="font-weight:600">₹950</td>
+      </tr>
+      <tr>
+        <td style="font-weight:500;color:var(--muted)">Priya Nair</td>
+        <td class="nums" style="color:var(--muted)">#1043</td>
+        <td style="color:var(--muted);font-size:14px;text-decoration:line-through">White Oud 50ml</td>
+        <td><span class="tag">CASH</span></td>
+        <td class="nums" style="color:var(--muted);font-size:14px">11:05 am</td>
+        <td class="r nums" style="font-weight:600;color:var(--muted)">₹0</td>
+      </tr>
+    </table>
+  </div>
+
+  <!-- ── side panel ─────────────────────────────────── -->
+  <div class="side">
+    <div style="display:flex;align-items:baseline;justify-content:space-between">
+      <span class="nums" style="font-size:19px;font-weight:600">Bill #1046</span>
+      <span style="font-size:18px;color:var(--muted);cursor:pointer">×</span>
+    </div>
+    <div class="nums" style="font-size:13px;color:var(--muted);margin:3px 0 20px">
+      Imran Shaikh · 9812345670 · UPI · 3 Sep, 4:02 pm
+    </div>
+
+    <div class="flagbox">
+      <div class="lbl" style="color:var(--warn);margin-bottom:6px">Flagged by Imran · 4:30 pm</div>
+      <div style="font-size:15px;font-weight:600">Wrong size</div>
+      <div style="font-size:14px;color:var(--muted);line-height:1.45;margin-top:2px">
+        “Customer wanted 50ml, I billed the 100ml by mistake”
+      </div>
+    </div>
+
+    <div class="lbl" style="margin-bottom:8px">Items</div>
+    <div style="border:1px solid var(--line);border-radius:8px;margin-bottom:24px">
+      <div class="item">
+        <span style="font-size:15px">Amber Noir <span style="color:var(--muted)">· 100ml</span></span>
+        <span style="display:flex;align-items:center;gap:10px">
+          <span class="nums" style="font-size:15px;font-weight:500">₹950</span>
+          <span class="mini">reverse</span>
+        </span>
+      </div>
+    </div>
+
+    <div class="lbl" style="margin-bottom:8px">Decide</div>
+    <div class="btn wide danger" style="margin-bottom:8px">
+      Reverse the bill
+      <div style="font-size:12px;font-weight:400;color:var(--muted);margin-top:2px">
+        Adds a reversing entry. Oil stays used up.
+      </div>
+    </div>
+    <div class="btn wide">
+      Dismiss — the bill is correct
+      <div style="font-size:12px;font-weight:400;color:var(--muted);margin-top:2px">
+        Clears the flag. Nothing else changes.
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<p class="note">
+  Desktop layout · 1120px minimum. Bill #1043 shows a reversed sale — items
+  struck through, total netted to ₹0, still on the record.
+</p>
+
+</body>
+</html>
