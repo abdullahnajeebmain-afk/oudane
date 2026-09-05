@@ -122,7 +122,13 @@ Order matters:
    insert first and bail out on a duplicate-key error, rather than selecting to
    check and then inserting. A select-then-insert races, and the customer gets
    two replies.
-5. Load or create the `wa_conversations` row. Set `last_inbound_at = now()`.
+5. Set `last_inbound_at = now()` on the conversation.
+
+   Note the real order: `wa_messages.conversation_id` is NOT NULL, so the
+   conversation has to be loaded or created **before** step 4, not after it.
+   The dedupe still happens on the message insert, which is the part that
+   matters. `wa_conversations.phone` is unique, so a concurrent create loses
+   the race and the loser re-reads.
 6. Run the state machine below.
 7. Send the reply, and record it in `wa_messages` with `direction = 'out'`.
 
@@ -141,12 +147,13 @@ Held in `wa_conversations.state`, with details in `state_data` (jsonb).
 | any | "human", "agent", "person" | `needs_attention = true`, tell them staff will reply | `idle` |
 | any | "is this a bot" etc. | Truthful reply, offer handoff | unchanged |
 
-**Top 10 sellers** ranks by sales in the last 30 days, same logic as the bill
-screen. Before there is history, fall back to alphabetical. WhatsApp lists hold
-a maximum of 10 rows — that is why it is top 10 and not all 40.
+**Top nine sellers** ranks by sales in the last 30 days, same logic as the bill
+screen. Before there is history, fall back to alphabetical.
 
-Always append a row reading **"Type a fragrance name"** so the other 30 are
-reachable.
+Always append a row reading **"Something else"** so the other fragrances are
+reachable. WhatsApp caps a list at **10 rows in total**, so it is nine sellers
+plus that row — ten sellers plus a hint row is eleven and Meta rejects the
+whole message.
 
 **Availability** comes from `v_oil_status`: enough oil for that size at that
 fragrance's `oil_pct`. If not, say so and offer alternatives — never say yes to
