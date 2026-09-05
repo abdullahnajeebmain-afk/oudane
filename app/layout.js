@@ -4,9 +4,16 @@
 // what a phone at the counter uses. At or above it: the sidebar beside a
 // full-width pane, and each screen lays out its own columns inside that pane.
 //
-// On desktop this container is h-screen and overflow-hidden on purpose — the
-// panes scroll independently, so the fragrance list can run long without
-// pushing the bill total off screen.
+// The mobile column's width cap and padding live on their own element that is
+// switched to `display: contents` on desktop, so on a laptop that box stops
+// generating and its constraints stop applying. Overriding them with desk:
+// utilities does NOT work — Tailwind v4 emits custom @theme breakpoints ahead
+// of the built-in ones, so md:max-w-2xl lands later in the stylesheet and wins
+// at every width above 768px.
+//
+// On desktop the pane is h-screen and overflow-hidden on purpose — the columns
+// scroll independently, so a long fragrance list cannot push the bill total
+// off screen.
 
 import { Inter } from 'next/font/google';
 import './globals.css';
@@ -32,12 +39,20 @@ export const viewport = {
 export default function RootLayout({ children }) {
   return (
     <html lang="en" className={inter.variable}>
-      <body className="min-h-screen bg-paper font-sans text-text antialiased">
+      {/* Grammarly and similar extensions inject attributes into <body> before
+          React hydrates, which React reports as a mismatch. Suppressing it here
+          covers only this element's attributes, not the tree below it. */}
+      <body
+        suppressHydrationWarning
+        className="min-h-screen bg-paper font-sans text-text antialiased"
+      >
         <AuthGate>
           <div className="desk:flex desk:h-screen desk:overflow-hidden">
             <Nav />
-            <div className="mx-auto w-full max-w-md px-4 pb-40 pt-5 md:max-w-2xl desk:mx-0 desk:h-screen desk:min-w-0 desk:max-w-none desk:flex-1 desk:overflow-hidden desk:p-0">
-              {children}
+            <div className="desk:h-screen desk:min-w-0 desk:flex-1 desk:overflow-hidden">
+              <div className="mx-auto w-full max-w-md px-4 pb-40 pt-5 md:max-w-2xl desk:contents">
+                {children}
+              </div>
             </div>
           </div>
         </AuthGate>
