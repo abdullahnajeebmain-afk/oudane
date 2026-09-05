@@ -1,13 +1,19 @@
-// FILE: oudane/components/Nav.js  — NEW FILE
+// FILE: oudane/components/Nav.js
 //
-// Four items, same for everyone. The role split lives inside the Sales screen
-// instead: staff see recent bills read-only, the owner sees figures, full
-// history and reversal. Messages returns here when broadcast is built.
+// Two layouts, one source of truth. Under 1120px this is the bottom tab bar a
+// phone at the counter needs; at or above it, the sidebar from the desktop
+// mockups. The items array is shared, so a new screen appears in both.
+//
+// The role split lives inside the Sales screen instead: staff see recent bills
+// read-only, the owner sees figures, full history and reversal. Messages
+// returns here when broadcast is built.
 
 'use client';
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { supabase } from '../lib/supabase';
 
 // Broadcast/Messages is deliberately absent until that screen is built.
 const ITEMS = [
@@ -19,30 +25,78 @@ const ITEMS = [
 
 export default function Nav() {
   const path = usePathname();
+  const [who, setWho] = useState(null);
 
-  const items = ITEMS;
+  // Only the sidebar shows a name, but the fetch is cheap and runs once.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth?.user || cancelled) return;
+      const { data: st } = await supabase
+        .from('staff').select('name,is_owner').eq('id', auth.user.id).maybeSingle();
+      if (!cancelled) setWho(st || null);
+    })();
+    return () => { cancelled = true; };
+  }, []);
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface">
-      <div
-        className="mx-auto grid max-w-md md:max-w-2xl"
-        style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
-      >
-        {items.map((it) => {
+    <>
+      {/* ---------------- phone: bottom tab bar ------------------------- */}
+      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface desk:hidden">
+        <div
+          className="mx-auto grid max-w-md md:max-w-2xl"
+          style={{ gridTemplateColumns: `repeat(${ITEMS.length}, minmax(0, 1fr))` }}
+        >
+          {ITEMS.map((it) => (
+            <Link
+              key={it.href}
+              href={it.href}
+              className={`py-3 text-center text-[11px] ${
+                path === it.href ? 'font-semibold text-accent-deep' : 'text-muted'
+              }`}
+            >
+              {it.label}
+            </Link>
+          ))}
+        </div>
+      </nav>
+
+      {/* ---------------- desktop: sidebar ------------------------------ */}
+      <nav className="hidden h-screen w-[196px] shrink-0 flex-col border-r border-line bg-surface px-3.5 py-6 desk:flex">
+        <div className="mb-7 px-2.5 text-[20px] font-bold tracking-[-0.02em]">OUDANE</div>
+
+        {ITEMS.map((it) => {
           const active = path === it.href;
           return (
             <Link
               key={it.href}
               href={it.href}
-              className={`py-3 text-center text-[11px] ${
-                active ? 'font-semibold text-accent-deep' : 'text-muted'
+              className={`mb-1 rounded-lg px-3 py-2.5 text-[15px] transition-colors ${
+                active
+                  ? 'border border-accent-line bg-accent-tint font-semibold text-accent-deep'
+                  : 'font-medium text-muted hover:bg-surface-2'
               }`}
             >
               {it.label}
             </Link>
           );
         })}
-      </div>
-    </nav>
+
+        <div className="flex-1" />
+
+        <div className="border-t border-line pt-3.5">
+          <p className="px-3 text-[13px] font-medium">
+            {who?.name || (who?.is_owner ? 'Owner' : ' ')}
+          </p>
+          <button
+            onClick={() => supabase.auth.signOut()}
+            className="px-3 pt-0.5 text-[12px] text-muted hover:text-text"
+          >
+            Sign out
+          </button>
+        </div>
+      </nav>
+    </>
   );
 }

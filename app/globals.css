@@ -19,6 +19,10 @@
   --color-warn: #A83A32;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Desktop threshold. Below this the app is the mobile single column with the
+     bottom tab bar; at or above it the sidebar layout takes over. */
+  --breakpoint-desk: 1120px;
 }
 
 html, body {
