@@ -8,6 +8,13 @@
 // estimate divided by an estimate compounds error, and a wrong day count
 // destroys trust fast. Stock reads "125 ml approx" instead.
 //
+// Supplies (bottles and alcohol, migration 007) sit behind their own segment,
+// but a low supply also surfaces in the Low stock view — running out of 50ml
+// bottles stops selling just as hard as running out of oil.
+//
+// The supplies queries fail soft. Before 007 is applied the two views do not
+// exist, and the screen must still work: the segment simply does not appear.
+//
 // Two layouts. Under 1120px: a list of names and stock levels, with the detail
 // arriving as a bottom sheet. At or above it: the mockup's table, which has
 // room for price, oil % and what has actually been selling, plus a side panel
@@ -22,19 +29,39 @@ const PRESETS = [250, 500, 1000];        // placeholder — needs real container
 const LOSS_REASONS = ['broken', 'spilled', 'spoiled', 'other'];
 const COVER_DAYS = 21;                   // reorder threshold, incl. supplier lead time
 
+// Placeholders, same status as the oil presets above: two minutes to change,
+// and wrong until the shop's real case and drum sizes arrive at onboarding.
+const SUPPLY_PRESETS = { bottle: [50, 100, 250], alcohol: [500, 1000, 5000] };
+// Used only before there is enough sales history to measure a burn rate.
+const SUPPLY_FLOOR = { bottle: 20, alcohol: 500 };
+
 const rupees = (n) =>
   n === null || n === undefined ? '—' : `₹${Number(n).toLocaleString('en-IN')}`;
 const ml = (n) => `${Math.round(n).toLocaleString('en-IN')} ml`;
+const count = (n) => Math.round(n).toLocaleString('en-IN');
+const shortDate = (d) =>
+  new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+// Bottles are counted, alcohol is measured. "approx" belongs only on the one
+// that is an estimate.
+const supplyQty = (s) =>
+  s.missing_restock ? 'needs correcting'
+    : s.unit === 'pcs' ? `${count(s.qty)} left`
+    : `${ml(s.qty)} approx`;
 
 export default function InventoryPage() {
   const [rows, setRows] = useState([]);
   const [activity, setActivity] = useState([]);
-  const [meta, setMeta] = useState({});        // fragrance id -> price/oil_pct
+  const [meta, setMeta] = useState({});            // fragrance id -> price/oil_pct
   const [soldMonth, setSoldMonth] = useState({});  // fragrance id -> bottles
-  const [view, setView] = useState('low');     // 'low' | 'all'
+  const [supplies, setSupplies] = useState([]);
+  const [supplyActivity, setSupplyActivity] = useState([]);
+  const [suppliesReady, setSuppliesReady] = useState(false);
+  const [view, setView] = useState('low');         // 'low' | 'all' | 'supplies'
   const [query, setQuery] = useState('');
-  const [sheet, setSheet] = useState(null);    // fragrance row being acted on
-  const [mode, setMode] = useState(null);      // null | 'add' | 'loss'
+  const [sheet, setSheet] = useState(null);        // fragrance being acted on
+  const [supplyOpen, setSupplyOpen] = useState(null);
+  const [mode, setMode] = useState(null);          // null | 'add' | 'loss'
   const [error, setError] = useState('');
 
   async function load() {
@@ -42,7 +69,8 @@ export default function InventoryPage() {
     monthStart.setDate(1);
     monthStart.setHours(0, 0, 0, 0);
 
-    const [{ data: st, error: e1 }, { data: act }, { data: frs }, { data: sold }] =
+    const [{ data: st, error: e1 }, { data: act }, { data: frs }, { data: sold },
+           supRes, supActRes] =
       await Promise.all([
         supabase.from('v_oil_status').select('*'),
         // Pulled wider than the six shown so "last restocked" can be derived
@@ -52,6 +80,8 @@ export default function InventoryPage() {
         supabase.from('v_sales_enriched')
           .select('fragrance_id,is_reversal,was_reversed')
           .gte('sold_at', monthStart.toISOString()),
+        supabase.from('v_supply_status').select('*').order('sort_order'),
+        supabase.from('v_supply_activity').select('*').limit(200),
       ]);
 
     if (e1) setError(e1.message);
@@ -68,6 +98,18 @@ export default function InventoryPage() {
     (sold || []).filter((r) => !r.is_reversal && !r.was_reversed)
       .forEach((r) => { counts[r.fragrance_id] = (counts[r.fragrance_id] || 0) + 1; });
     setSoldMonth(counts);
+
+    // Missing views mean 007 has not been run. Not an error worth showing —
+    // the rest of the screen is unaffected, so the segment just stays hidden.
+    if (supRes.error) {
+      setSuppliesReady(false);
+      setSupplies([]);
+      setSupplyActivity([]);
+    } else {
+      setSuppliesReady(true);
+      setSupplies(supRes.data || []);
+      setSupplyActivity(supActRes.data || []);
+    }
   }
   useEffect(() => { load(); }, []);
 
@@ -80,13 +122,28 @@ export default function InventoryPage() {
     return m;
   }, [activity]);
 
+  const lastSupplyRestock = useMemo(() => {
+    const m = {};
+    [...supplyActivity]
+      .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
+      .forEach((a) => { if (a.delta > 0) m[a.supply_id] = a.created_at; });
+    return m;
+  }, [supplyActivity]);
+
   // Cold start: with almost no sales history there is no burn rate, so fall
-  // back to a flat ml threshold rather than showing an empty screen.
+  // back to a flat threshold rather than showing an empty screen.
   const isLow = (r) =>
     r.missing_restock ||
     (r.days_cover === null ? Number(r.oil_ml) < 100 : r.days_cover < COVER_DAYS);
 
+  const isLowSupply = (s) =>
+    s.missing_restock ||
+    (s.days_cover === null
+      ? Number(s.qty) < (SUPPLY_FLOOR[s.kind] ?? 0)
+      : s.days_cover < COVER_DAYS);
+
   const lowRows = useMemo(() => rows.filter(isLow), [rows]);
+  const lowSupplies = useMemo(() => supplies.filter(isLowSupply), [supplies]);
 
   const shown = useMemo(() => {
     const base = view === 'low' ? lowRows : rows;
@@ -94,8 +151,13 @@ export default function InventoryPage() {
     return q ? base.filter((r) => r.name.toLowerCase().includes(q)) : base;
   }, [view, rows, lowRows, query]);
 
-  // Keep the open panel pointing at fresh data after a restock.
+  // Keep an open panel pointing at fresh data after a restock.
   const openRow = sheet ? rows.find((r) => r.id === sheet.id) || sheet : null;
+  const openSupply = supplyOpen
+    ? supplies.find((s) => s.id === supplyOpen.id) || supplyOpen : null;
+
+  function pickFragrance(r) { setSupplyOpen(null); setSheet(r); }
+  function pickSupply(s) { setSheet(null); setSupplyOpen(s); }
 
   if (mode === 'add') {
     return (
@@ -115,22 +177,24 @@ export default function InventoryPage() {
   const stockCell = (r) =>
     r.missing_restock ? 'needs correcting' : `${ml(r.oil_ml)} approx`;
 
-  const segmented = (
-    <>
-      {[['low', `Low stock · ${lowRows.length}`], ['all', `All · ${rows.length}`]].map(([k, label]) => (
-        <button
-          key={k} onClick={() => setView(k)}
-          className={`rounded-md py-2.5 text-[14px] transition-colors desk:px-6 ${
-            view === k
-              ? 'border border-line bg-surface font-semibold'
-              : 'font-medium text-muted desk:hover:text-text'
-          }`}
-        >
-          {label}
-        </button>
-      ))}
-    </>
-  );
+  const SEGMENTS = [
+    ['low', `Low stock · ${lowRows.length + lowSupplies.length}`],
+    ['all', `All · ${rows.length}`],
+    ...(suppliesReady ? [['supplies', `Supplies · ${supplies.length}`]] : []),
+  ];
+
+  const segmented = SEGMENTS.map(([k, label]) => (
+    <button
+      key={k} onClick={() => setView(k)}
+      className={`rounded-md py-2.5 text-[14px] transition-colors desk:px-6 ${
+        view === k
+          ? 'border border-line bg-surface font-semibold'
+          : 'font-medium text-muted desk:hover:text-text'
+      }`}
+    >
+      {label}
+    </button>
+  ));
 
   const searchInput = (
     <input
@@ -150,14 +214,96 @@ export default function InventoryPage() {
         {a.note && <span className="text-muted"> {a.note}</span>}
       </span>
       <span className="text-muted">
-        {a.staff_name} · {new Date(a.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+        {a.staff_name} · {shortDate(a.created_at)}
       </span>
     </div>
   ));
 
+  const supplyActivityList = supplyActivity.slice(0, 6).map((a) => (
+    <div key={a.id} className="flex justify-between py-1.5 text-[13px]">
+      <span>
+        {a.supply_name}{' '}
+        <span className={`font-medium tabular-nums ${a.delta < 0 ? 'text-warn' : 'text-ok'}`}>
+          {a.delta > 0 ? '+' : ''}{Math.round(a.delta)}{a.unit === 'ml' ? ' ml' : ''}
+        </span>
+        {a.note && <span className="text-muted"> {a.note}</span>}
+      </span>
+      <span className="text-muted">
+        {a.staff_name} · {shortDate(a.created_at)}
+      </span>
+    </div>
+  ));
+
+  // Compact list used on the phone, and in the Low stock view on both.
+  const supplyList = (list) => (
+    <div className="rounded-lg border border-line bg-surface">
+      {list.map((s, i) => (
+        <button
+          key={s.id} onClick={() => pickSupply(s)}
+          className={`flex w-full items-center justify-between p-3.5 text-left ${
+            i < list.length - 1 ? 'border-b border-line' : ''
+          }`}
+        >
+          <span className="text-[15px] font-medium">{s.name}</span>
+          <span className={`text-[13px] font-medium tabular-nums ${
+            isLowSupply(s) ? 'text-warn' : 'text-muted'
+          }`}>
+            {supplyQty(s)}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+
+  const supplyTable = (list) => (
+    <div className="overflow-hidden rounded-lg border border-line bg-surface">
+      <table className="w-full border-collapse">
+        <thead>
+          <tr>
+            <th className="w-[40%] border-b border-line bg-paper px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+              Item
+            </th>
+            {['Stock', 'Used in 30 days', 'Last restocked'].map((h) => (
+              <th key={h} className="border-b border-line bg-paper px-3.5 py-2.5 text-right text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((s) => (
+            <tr
+              key={s.id} onClick={() => pickSupply(s)}
+              className={`cursor-pointer border-b border-line last:border-b-0 ${
+                openSupply?.id === s.id ? 'bg-accent-tint' : 'hover:bg-surface-2'
+              }`}
+            >
+              <td className="px-3.5 py-3 text-[15px] font-medium">{s.name}</td>
+              <td className={`px-3.5 py-3 text-right text-[15px] tabular-nums ${
+                isLowSupply(s) ? 'font-medium text-warn' : 'text-muted'
+              }`}>
+                {supplyQty(s)}
+              </td>
+              <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
+                {Math.round(s.used_30d || 0).toLocaleString('en-IN')}
+                {s.unit === 'ml' ? ' ml' : ''}
+              </td>
+              <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
+                {lastSupplyRestock[s.id] ? shortDate(lastSupplyRestock[s.id]) : 'never'}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+
   const errorBox = error ? (
     <p className="rounded-lg border border-warn bg-warn/10 px-4 py-3 text-[14px] text-warn">{error}</p>
   ) : null;
+
+  const emptyMessage =
+    view === 'low' ? 'Nothing running low.' : 'No fragrance matches.';
 
   // =========================================================================
   return (
@@ -173,43 +319,70 @@ export default function InventoryPage() {
 
         {errorBox}
 
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-2 p-1">{segmented}</div>
-
-        {view === 'all' && searchInput}
-
-        <div className="rounded-lg border border-line bg-surface">
-          {shown.map((r, i) => (
-            <button
-              key={r.id} onClick={() => setSheet(r)}
-              className={`flex w-full items-center justify-between p-3.5 text-left ${
-                i < shown.length - 1 ? 'border-b border-line' : ''
-              }`}
-            >
-              <span className="text-[15px] font-medium">{r.name}</span>
-              <span className={`text-[13px] font-medium tabular-nums ${isLow(r) ? 'text-warn' : 'text-muted'}`}>
-                {stockCell(r)}
-              </span>
-            </button>
-          ))}
-          {shown.length === 0 && (
-            <p className="p-5 text-center text-[14px] text-muted">
-              {view === 'low' ? 'Nothing running low.' : 'No fragrance matches.'}
-            </p>
-          )}
+        <div
+          className="grid gap-1 rounded-lg bg-surface-2 p-1"
+          style={{ gridTemplateColumns: `repeat(${SEGMENTS.length}, minmax(0, 1fr))` }}
+        >
+          {segmented}
         </div>
 
-        <button
-          onClick={() => setMode('loss')}
-          className="w-full rounded-lg border border-line py-3 text-[14px] font-medium text-muted"
-        >
-          Report a loss
-        </button>
+        {view === 'supplies' ? (
+          <>
+            {supplyList(supplies)}
+            {supplyActivity.length > 0 && (
+              <section>
+                <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
+                  Recent supply changes
+                </p>
+                {supplyActivityList}
+              </section>
+            )}
+          </>
+        ) : (
+          <>
+            {view === 'all' && searchInput}
 
-        {activity.length > 0 && (
-          <section>
-            <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Recent stock changes</p>
-            {activityList}
-          </section>
+            <div className="rounded-lg border border-line bg-surface">
+              {shown.map((r, i) => (
+                <button
+                  key={r.id} onClick={() => pickFragrance(r)}
+                  className={`flex w-full items-center justify-between p-3.5 text-left ${
+                    i < shown.length - 1 ? 'border-b border-line' : ''
+                  }`}
+                >
+                  <span className="text-[15px] font-medium">{r.name}</span>
+                  <span className={`text-[13px] font-medium tabular-nums ${isLow(r) ? 'text-warn' : 'text-muted'}`}>
+                    {stockCell(r)}
+                  </span>
+                </button>
+              ))}
+              {shown.length === 0 && (
+                <p className="p-5 text-center text-[14px] text-muted">{emptyMessage}</p>
+              )}
+            </div>
+
+            {/* A low supply belongs in the answer to "do I need to order". */}
+            {view === 'low' && lowSupplies.length > 0 && (
+              <section>
+                <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Supplies</p>
+                {supplyList(lowSupplies)}
+              </section>
+            )}
+
+            <button
+              onClick={() => setMode('loss')}
+              className="w-full rounded-lg border border-line py-3 text-[14px] font-medium text-muted"
+            >
+              Report a loss
+            </button>
+
+            {activity.length > 0 && (
+              <section>
+                <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Recent stock changes</p>
+                {activityList}
+              </section>
+            )}
+          </>
         )}
 
         {openRow && (
@@ -217,6 +390,14 @@ export default function InventoryPage() {
             row={openRow} variant="sheet" meta={meta[openRow.id]}
             soldMonth={soldMonth[openRow.id] || 0} lastRestock={lastRestock[openRow.id]}
             onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }}
+          />
+        )}
+        {openSupply && (
+          <SupplySheet
+            row={openSupply} variant="sheet" low={isLowSupply(openSupply)}
+            lastRestock={lastSupplyRestock[openSupply.id]}
+            onClose={() => setSupplyOpen(null)}
+            onSaved={() => { setSupplyOpen(null); load(); }}
           />
         )}
       </div>
@@ -240,78 +421,98 @@ export default function InventoryPage() {
             {segmented}
           </div>
 
-          <div className="mb-3.5">{searchInput}</div>
+          {view === 'supplies' ? (
+            <>
+              {supplyTable(supplies)}
+              {supplyActivity.length > 0 && (
+                <section className="mt-6">
+                  <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
+                    Recent supply changes
+                  </p>
+                  {supplyActivityList}
+                </section>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="mb-3.5">{searchInput}</div>
 
-          <div className="overflow-hidden rounded-lg border border-line bg-surface">
-            {shown.length === 0 ? (
-              <p className="p-6 text-center text-[14px] text-muted">
-                {view === 'low' ? 'Nothing running low.' : 'No fragrance matches.'}
-              </p>
-            ) : (
-              <table className="w-full border-collapse">
-                <thead>
-                  <tr>
-                    <th className="w-[34%] border-b border-line bg-paper px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
-                      Fragrance
-                    </th>
-                    {['Stock', '50ml', '100ml', 'Oil %', 'Sold this month'].map((h) => (
-                      <th key={h} className="border-b border-line bg-paper px-3.5 py-2.5 text-right text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
-                        {h}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((r) => {
-                    const m = meta[r.id] || {};
-                    const selected = sheet?.id === r.id;
-                    return (
-                      <tr
-                        key={r.id} onClick={() => setSheet(r)}
-                        className={`cursor-pointer border-b border-line last:border-b-0 ${
-                          selected ? 'bg-accent-tint' : 'hover:bg-surface-2'
-                        }`}
-                      >
-                        <td className="px-3.5 py-3 text-[15px] font-medium">{r.name}</td>
-                        <td className={`px-3.5 py-3 text-right text-[15px] tabular-nums ${
-                          isLow(r) ? 'font-medium text-warn' : 'text-muted'
-                        }`}>
-                          {stockCell(r)}
-                        </td>
-                        <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
-                          {rupees(m.price_50)}
-                        </td>
-                        <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
-                          {rupees(m.price_100)}
-                        </td>
-                        <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
-                          {m.oil_pct === undefined ? '—' : `${m.oil_pct}%`}
-                        </td>
-                        <td className="px-3.5 py-3 text-right text-[15px] font-medium tabular-nums">
-                          {soldMonth[r.id] || 0}
-                        </td>
+              <div className="overflow-hidden rounded-lg border border-line bg-surface">
+                {shown.length === 0 ? (
+                  <p className="p-6 text-center text-[14px] text-muted">{emptyMessage}</p>
+                ) : (
+                  <table className="w-full border-collapse">
+                    <thead>
+                      <tr>
+                        <th className="w-[34%] border-b border-line bg-paper px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                          Fragrance
+                        </th>
+                        {['Stock', '50ml', '100ml', 'Oil %', 'Sold this month'].map((h) => (
+                          <th key={h} className="border-b border-line bg-paper px-3.5 py-2.5 text-right text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+                            {h}
+                          </th>
+                        ))}
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            )}
-          </div>
+                    </thead>
+                    <tbody>
+                      {shown.map((r) => {
+                        const m = meta[r.id] || {};
+                        return (
+                          <tr
+                            key={r.id} onClick={() => pickFragrance(r)}
+                            className={`cursor-pointer border-b border-line last:border-b-0 ${
+                              openRow?.id === r.id ? 'bg-accent-tint' : 'hover:bg-surface-2'
+                            }`}
+                          >
+                            <td className="px-3.5 py-3 text-[15px] font-medium">{r.name}</td>
+                            <td className={`px-3.5 py-3 text-right text-[15px] tabular-nums ${
+                              isLow(r) ? 'font-medium text-warn' : 'text-muted'
+                            }`}>
+                              {stockCell(r)}
+                            </td>
+                            <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
+                              {rupees(m.price_50)}
+                            </td>
+                            <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
+                              {rupees(m.price_100)}
+                            </td>
+                            <td className="px-3.5 py-3 text-right text-[15px] tabular-nums text-muted">
+                              {m.oil_pct === undefined ? '—' : `${m.oil_pct}%`}
+                            </td>
+                            <td className="px-3.5 py-3 text-right text-[15px] font-medium tabular-nums">
+                              {soldMonth[r.id] || 0}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
 
-          <button
-            onClick={() => setMode('loss')}
-            className="mt-3.5 rounded-lg border border-line bg-surface px-4 py-2.5 text-[14px] font-medium text-muted transition-colors hover:border-accent hover:text-text"
-          >
-            Report a loss
-          </button>
+              {view === 'low' && lowSupplies.length > 0 && (
+                <section className="mt-5">
+                  <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Supplies</p>
+                  {supplyTable(lowSupplies)}
+                </section>
+              )}
 
-          {activity.length > 0 && (
-            <section className="mt-6">
-              <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
-                Recent stock changes
-              </p>
-              {activityList}
-            </section>
+              <button
+                onClick={() => setMode('loss')}
+                className="mt-3.5 rounded-lg border border-line bg-surface px-4 py-2.5 text-[14px] font-medium text-muted transition-colors hover:border-accent hover:text-text"
+              >
+                Report a loss
+              </button>
+
+              {activity.length > 0 && (
+                <section className="mt-6">
+                  <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
+                    Recent stock changes
+                  </p>
+                  {activityList}
+                </section>
+              )}
+            </>
           )}
         </div>
 
@@ -323,8 +524,144 @@ export default function InventoryPage() {
             onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }}
           />
         )}
+        {openSupply && (
+          <SupplySheet
+            row={openSupply} variant="panel" low={isLowSupply(openSupply)}
+            lastRestock={lastSupplyRestock[openSupply.id]}
+            onClose={() => setSupplyOpen(null)}
+            onSaved={() => { setSupplyOpen(null); load(); }}
+          />
+        )}
       </div>
     </>
+  );
+}
+
+/* ---------------------------------------------------------- supply sheet */
+// Same two-variant pattern as StockSheet. A supply has no price and no oil %,
+// so the panel carries usage and restock history instead.
+function SupplySheet({ row, onClose, onSaved, variant = 'sheet', low, lastRestock }) {
+  const [custom, setCustom] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  // The very first entry is an opening count, not a delivery. Recording it as
+  // 'opening' keeps the ledger honest about which is which.
+  const opening = !lastRestock;
+  const presets = SUPPLY_PRESETS[row.kind] || [];
+
+  async function addStock(amount) {
+    if (!amount || amount <= 0) return;
+    setBusy(true); setErr('');
+    const { data: auth } = await supabase.auth.getUser();
+    const { error } = await supabase.from('supply_movements').insert({
+      supply_id: row.id,
+      delta: amount,
+      reason: opening ? 'opening' : 'restock',
+      created_by: auth?.user?.id ?? null,
+    });
+    setBusy(false);
+    if (error) setErr(error.message); else onSaved();
+  }
+
+  const content = (
+    <>
+      <div className="mb-1 flex items-baseline justify-between gap-3">
+        <span className="text-[19px] font-semibold">{row.name}</span>
+        {variant === 'panel' ? (
+          <button onClick={onClose} className="text-[18px] leading-none text-muted hover:text-text">
+            ×
+          </button>
+        ) : (
+          <span className="text-[13px] font-medium tabular-nums text-muted">{supplyQty(row)}</span>
+        )}
+      </div>
+
+      {variant === 'panel' && (
+        <p className={`mb-6 text-[14px] tabular-nums ${low ? 'font-medium text-warn' : 'text-muted'}`}>
+          {supplyQty(row)}{low && ' · running low'}
+        </p>
+      )}
+      {variant === 'sheet' && <div className="mb-5" />}
+
+      {err && <p className="mb-3 text-[13px] text-warn">{err}</p>}
+
+      <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
+        {opening ? 'What you have now' : 'Add stock'}
+      </p>
+      {opening && (
+        <p className="mb-2 text-[12px] text-muted">
+          Approximate is fine. Count what is on the shelf today — sales made
+          before this was set up are not in the running total.
+        </p>
+      )}
+      <div className="mb-2 grid grid-cols-3 gap-2">
+        {presets.map((p) => (
+          <button
+            key={p} disabled={busy} onClick={() => addStock(p)}
+            className="rounded-lg bg-accent py-3.5 text-[15px] font-semibold tabular-nums text-text disabled:opacity-50"
+          >
+            +{p}
+          </button>
+        ))}
+      </div>
+      <div className="mb-6 flex gap-2">
+        <input
+          type="tel" inputMode="numeric" value={custom}
+          onChange={(e) => setCustom(e.target.value.replace(/\D/g, ''))}
+          placeholder={row.unit === 'pcs' ? 'Other count' : 'Other amount'}
+          className="flex-1 rounded-lg border border-line bg-paper px-4 py-3 text-base outline-none focus:border-accent"
+        />
+        {custom && (
+          <button
+            onClick={() => addStock(Number(custom))} disabled={busy}
+            className="rounded-lg bg-accent px-5 text-[15px] font-semibold text-text"
+          >
+            Add
+          </button>
+        )}
+      </div>
+
+      {variant === 'panel' && (
+        <>
+          <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Details</p>
+          <div className="border-t border-line">
+            <Stat
+              label="Used in last 30 days"
+              value={`${Math.round(row.used_30d || 0).toLocaleString('en-IN')}${row.unit === 'ml' ? ' ml' : ''}`}
+            />
+            <Stat
+              label="Counted in"
+              value={row.unit === 'pcs' ? 'bottles' : 'millilitres'}
+            />
+            <Stat
+              label="Last restocked" last
+              value={lastRestock ? shortDate(lastRestock) : 'never'}
+            />
+          </div>
+        </>
+      )}
+    </>
+  );
+
+  if (variant === 'panel') {
+    return (
+      <div className="w-[360px] shrink-0 overflow-y-auto border-l border-line bg-surface px-5 py-6">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-30 flex items-end bg-text/40" onClick={onClose}>
+      <div
+        className="mx-auto w-full max-w-md rounded-t-2xl border-t border-line bg-surface px-4 pb-6 pt-3 md:max-w-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-line" />
+        {content}
+      </div>
+    </div>
   );
 }
 
