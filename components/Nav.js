@@ -19,8 +19,9 @@ import { supabase } from '../lib/supabase';
 const ITEMS = [
   { href: '/',          label: 'Bill' },
   { href: '/inventory', label: 'Inventory' },
-  { href: '/sales',     label: 'Sales' },
-  { href: '/more',      label: 'More' },
+  { href: '/sales',        label: 'Sales' },
+  { href: '/reservations', label: 'Reservations' },
+  { href: '/more',         label: 'More' },
 ];
 
 export default function Nav() {
