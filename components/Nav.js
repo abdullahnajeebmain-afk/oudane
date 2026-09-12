@@ -4,9 +4,10 @@
 // phone at the counter needs; at or above it, the sidebar from the desktop
 // mockups. The items array is shared, so a new screen appears in both.
 //
-// The role split lives inside the Sales screen instead: staff see recent bills
-// read-only, the owner sees figures, full history and reversal. Messages
-// returns here when broadcast is built.
+// The role split lives inside the Sales screen: staff see recent bills
+// read-only, the owner sees figures, full history and reversal. Messages is the
+// one whole screen only the owner gets, matching the RLS on the broadcast
+// tables — hiding the tab is the courtesy, the policy is the control.
 
 'use client';
 
@@ -15,12 +16,12 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
-// Broadcast/Messages is deliberately absent until that screen is built.
 const ITEMS = [
-  { href: '/',          label: 'Bill' },
-  { href: '/inventory', label: 'Inventory' },
+  { href: '/',             label: 'Bill' },
+  { href: '/inventory',    label: 'Inventory' },
   { href: '/sales',        label: 'Sales' },
   { href: '/reservations', label: 'Reservations' },
+  { href: '/messages',     label: 'Messages', ownerOnly: true },
   { href: '/more',         label: 'More' },
 ];
 
@@ -41,15 +42,19 @@ export default function Nav() {
     return () => { cancelled = true; };
   }, []);
 
+  // Until the staff row loads, show the staff set rather than flashing a tab
+  // away — a tab that appears and vanishes reads as a bug.
+  const items = ITEMS.filter((it) => !it.ownerOnly || who?.is_owner);
+
   return (
     <>
       {/* ---------------- phone: bottom tab bar ------------------------- */}
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface desk:hidden">
         <div
           className="mx-auto grid max-w-md md:max-w-2xl"
-          style={{ gridTemplateColumns: `repeat(${ITEMS.length}, minmax(0, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
         >
-          {ITEMS.map((it) => (
+          {items.map((it) => (
             <Link
               key={it.href}
               href={it.href}
@@ -67,7 +72,7 @@ export default function Nav() {
       <nav className="hidden h-screen w-[196px] shrink-0 flex-col border-r border-line bg-surface px-3.5 py-6 desk:flex">
         <div className="mb-7 px-2.5 text-[20px] font-bold tracking-[-0.02em]">OUDANE</div>
 
-        {ITEMS.map((it) => {
+        {items.map((it) => {
           const active = path === it.href;
           return (
             <Link
