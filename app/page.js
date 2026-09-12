@@ -46,6 +46,10 @@ export default function BillScreen() {
   const [saleDate, setSaleDate] = useState(todayISO());
   const [showDate, setShowDate] = useState(false);
 
+  // Set only when this screen was opened by "Bill it now" on Reservations.
+  const [reservation, setReservation] = useState(null);
+  const [resvWarn, setResvWarn] = useState('');
+
   const [saving, setSaving] = useState(false);
   const [flash, setFlash] = useState('');
   const [error, setError] = useState('');
@@ -80,6 +84,43 @@ export default function BillScreen() {
       setTopIds(ranked.length ? ranked : (frs || []).slice(0, 6).map((f) => f.id));
     })();
   }, []);
+
+  // ---- arriving from "Bill it now" on the Reservations screen -------------
+  // The link is /?reservation=..&phone=..&fragrance=..&size=.. — read once, on
+  // arrival. Read from window.location rather than useSearchParams: this route
+  // is prerendered, and that hook would force a Suspense boundary around the
+  // whole screen for a value only wanted on mount. Waits for fragrances,
+  // because the line needs the real name and price, then strips the query so a
+  // mid-sale refresh cannot add the same line twice.
+  const prefilled = useRef(false);
+  useEffect(() => {
+    if (prefilled.current || fragrances.length === 0) return;
+    prefilled.current = true;
+
+    const q = new URLSearchParams(window.location.search);
+    const id = q.get('reservation');
+    if (!id) return;
+
+    const p = cleanPhone(q.get('phone') || '');
+    if (isValidPhone(p)) setPhone(p);          // triggers the lookup below
+
+    const size = Number(q.get('size')) === 100 ? 100 : 50;
+    const fragranceId = q.get('fragrance');
+    const f = fragrances.find((x) => x.id === fragranceId);
+
+    // A deactivated fragrance still arms the reservation — the customer is
+    // standing there; staff pick the line by hand.
+    if (f) {
+      setCart([{
+        key: Date.now() + Math.random(),
+        fragranceId: f.id, name: f.name,
+        size, price: priceFor(f, size), qty: 1,
+      }]);
+    }
+    setReservation({ id, fragranceId, size, name: f?.name || null });
+
+    window.history.replaceState(null, '', window.location.pathname);
+  }, [fragrances]);
 
   // ---- customer lookup once ten digits are in ----------------------------
   useEffect(() => {
@@ -158,6 +199,7 @@ export default function BillScreen() {
     setPhone(''); setEditingPhone(true); setCustomer(null); setHistory([]);
     setName(''); setDeclined(false); setCart([]); setQuery('');
     setPaymentMode(null); setSaleDate(todayISO()); setShowDate(false); setError('');
+    setReservation(null);
     phoneRef.current?.focus();
   }
 
@@ -166,7 +208,7 @@ export default function BillScreen() {
   // ---- save ---------------------------------------------------------------
   async function save() {
     if (!canSave) return;
-    setSaving(true); setError('');
+    setSaving(true); setError(''); setResvWarn('');
 
     try {
       const { data: auth } = await supabase.auth.getUser();
@@ -214,10 +256,37 @@ export default function BillScreen() {
         }
       });
 
-      const { error: saleErr } = await supabase.from('sales').insert(rows);
+      const { data: saved, error: saleErr } = await supabase
+        .from('sales').insert(rows).select('id,fragrance_id,size_ml');
       if (saleErr) throw saleErr;
 
-      setFlash(`Saved — bill #${bn}, ${bottles} bottle${bottles > 1 ? 's' : ''}, ${rupees(total)}`);
+      // Past this line the sale is committed and cannot be undone, so nothing
+      // below may throw into the catch — its "Try again" would bill it twice.
+      let collected = '';
+      if (reservation) {
+        try {
+          // Point sale_id at the bottle actually reserved, not just the first
+          // row: the bill may hold several fragrances.
+          const match = (saved || []).find(
+            (r) => r.fragrance_id === reservation.fragranceId && r.size_ml === reservation.size
+          ) || (saved || [])[0];
+
+          const { error: rErr } = await supabase.from('reservations')
+            .update({ status: 'collected', sale_id: match?.id ?? null })
+            .eq('id', reservation.id);
+          if (rErr) throw rErr;
+          collected = ' · reservation collected';
+        } catch (e) {
+          // The sale stands. Only the link failed, and it is fixable later —
+          // say so without offering a retry that would re-insert the bill.
+          setResvWarn(
+            `Sale saved, but the reservation stayed open — ${e.message || 'update failed'}. `
+            + 'Close it on the Reservations screen.'
+          );
+        }
+      }
+
+      setFlash(`Saved — bill #${bn}, ${bottles} bottle${bottles > 1 ? 's' : ''}, ${rupees(total)}${collected}`);
       setTimeout(() => setFlash(''), 3000);
       resetAll();
     } catch (e) {
@@ -331,6 +400,36 @@ export default function BillScreen() {
   const flashBox = flash ? (
     <div className="rounded-lg border border-ok/30 bg-ok/10 px-4 py-3 text-[14px] font-medium text-ok">
       {flash}
+    </div>
+  ) : null;
+
+  // Tells staff this bill is attached to a reservation, and gives them a way
+  // out: if the customer changes their mind and buys something else, marking
+  // that reservation collected would be a lie.
+  const reservationBanner = reservation ? (
+    <div className="flex items-start justify-between gap-3 rounded-lg border border-accent-line bg-accent-tint px-4 py-3">
+      <span className="text-[13px] text-text">
+        {reservation.name
+          ? <>Reserved: <b className="font-semibold">{reservation.name} {reservation.size}ml</b></>
+          : 'Billing a reservation'}
+        <span className="mt-0.5 block text-[12px] text-muted">
+          Completing this sale marks it collected.
+        </span>
+      </span>
+      <button
+        onClick={() => setReservation(null)}
+        className="shrink-0 pt-0.5 text-[12px] text-muted underline"
+      >
+        Not this sale
+      </button>
+    </div>
+  ) : null;
+
+  // Deliberately not the error box: that one offers "Try again", and the sale
+  // it would retry has already gone in.
+  const resvWarnBox = resvWarn ? (
+    <div className="rounded-lg border border-warn/40 bg-warn/[0.06] px-4 py-3 text-[13px] text-warn">
+      {resvWarn}
     </div>
   ) : null;
 
@@ -450,6 +549,8 @@ export default function BillScreen() {
 
         {flashBox}
         {errorBox}
+        {resvWarnBox}
+        {reservationBanner}
 
         <section>
           {!phoneDone && !declined && (
@@ -601,6 +702,7 @@ export default function BillScreen() {
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
+            {reservationBanner && <div className="p-3.5 pb-0">{reservationBanner}</div>}
             {cart.length > 0 ? cartLines : (
               <p className="px-[18px] py-8 text-center text-[14px] text-muted">
                 Tap a fragrance to start.
@@ -609,8 +711,8 @@ export default function BillScreen() {
           </div>
 
           <div className="border-t border-line px-[18px] pb-5 pt-4">
-            {(flashBox || errorBox) && (
-              <div className="mb-3 space-y-2">{flashBox}{errorBox}</div>
+            {(flashBox || errorBox || resvWarnBox) && (
+              <div className="mb-3 space-y-2">{flashBox}{errorBox}{resvWarnBox}</div>
             )}
 
             <div className="mb-3.5 flex items-baseline justify-between">
