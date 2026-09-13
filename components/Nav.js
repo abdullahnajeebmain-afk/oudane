@@ -19,17 +19,20 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
-// The phone bar holds at most five tabs. Messages is the owner's desk job, so on
-// the phone it lives inside More (the Account screen, which links to it) and
-// only the sidebar lists it. For staff that tab holds nothing but their account,
-// so it says Account.
+// The phone bar holds at most five tabs. The owner has two screens past four —
+// Account and Messages — so on the owner's phone the fifth tab is More, a menu
+// offering both (app/more/page.js), lit while either is open. Staff have only
+// Account, so their fifth tab opens it directly. The sidebar lists everything.
 const ITEMS = [
   { href: '/',             label: 'Bill' },
   { href: '/inventory',    label: 'Inventory' },
   { href: '/sales',        label: 'Sales',        count: 'flags' },
   { href: '/reservations', label: 'Reservations', count: 'reservations' },
   { href: '/messages',     label: 'Messages',     ownerOnly: true, desktopOnly: true },
-  { href: '/more',         label: 'Account',      ownerPhoneLabel: 'More', alsoActiveOnPhone: '/messages' },
+  {
+    href: '/account', label: 'Account',
+    ownerPhone: { href: '/more', label: 'More', activeFor: ['/more', '/account', '/messages'] },
+  },
 ];
 
 // Who is signed in, remembered for the tab so the owner's Messages tab is there
@@ -115,11 +118,12 @@ export default function Nav() {
             "Reservations" takes the width it needs. */}
         <div className="mx-auto flex max-w-md md:max-w-2xl">
           {phoneItems.map((it) => {
-            const active = isActive(it.href) || (!!it.alsoActiveOnPhone && isActive(it.alsoActiveOnPhone));
+            const tab = (who?.is_owner && it.ownerPhone) || it;
+            const active = tab.activeFor ? tab.activeFor.some(isActive) : isActive(tab.href);
             return (
               <Link
                 key={it.href}
-                href={it.href}
+                href={tab.href}
                 aria-current={active ? 'page' : undefined}
                 // The active tab is marked by shape, not only colour: brass and
                 // grey are nearly the same darkness, and a dim phone in daylight
@@ -130,7 +134,7 @@ export default function Nav() {
                     : 'font-medium text-muted'
                 }`}
               >
-                {(who?.is_owner && it.ownerPhoneLabel) || it.label}
+                {tab.label}
                 {badge(it, 'max-[359px]:hidden')}
               </Link>
             );
