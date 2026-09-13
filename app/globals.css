@@ -34,6 +34,11 @@ html, body {
 /* Numerals never shift width as they update. */
 .nums { font-variant-numeric: tabular-nums; }
 
+/* Focus border. Brass on white is ~2.2:1, under the 3:1 a focus indicator needs,
+   so inputs take the deep brass instead. Unlayered on purpose: it beats every
+   `focus:border-accent` utility in @layer utilities without editing each screen. */
+input:focus, textarea:focus, select:focus { border-color: var(--color-accent-deep); }
+
 /* Kill number-input spinners — staff use the numeric keypad. */
 input[type="number"]::-webkit-outer-spin-button,
 input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }

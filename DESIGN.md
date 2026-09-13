@@ -80,8 +80,10 @@ Nothing rounder — large radii read as a consumer app, not a tool.
 Unselected: `surface` fill, `line` border, `text`.
 Disabled: `surface` fill, `muted` text, no border.
 
-**Inputs.** `surface` fill, `line` border, `accent` border on focus. No focus
-ring on top of the border change — one signal is enough.
+**Inputs.** `surface` fill, `line` border, `accent-deep` border on focus. No focus
+ring on top of the border change — one signal is enough. Not `accent`: brass on
+white is ~2.2:1, under the 3:1 a focus indicator needs. Enforced globally in
+`globals.css`.
 
 **No shadows.** Elevation comes from white cards sitting on warm paper, plus a
 1px border. Shadows on a light UI read as generic Bootstrap.
@@ -115,7 +117,7 @@ in this project:
 ## Screen-specific
 
 **Bill.** Phone input is the largest element and autofocused. Once ten valid
-digits are in, it **collapses to a single line** (name · number · edit) — the
+digits are in, it **collapses to a single line** (name · number · Change) — the
 number will not change, and holding 180px for it costs the search field.
 
 Tapping a fragrance adds it straight to the bill as a line carrying its own size
@@ -133,7 +135,17 @@ inserts three rows so the oil trigger fires three times. Stepping to zero remove
 the line; there is no separate delete control, because a 24px × next to the price
 is a mis-tap that deletes a line mid-sale.
 
-Total sits in the fixed bottom button so it is always visible.
+On phone the order follows the sale: number, fragrance picker, then the bill
+lines **below** the picker, so adding a line never moves the grid under the
+thumb.
+
+Payment is the save. Two brass buttons, **Paid cash** and **Paid UPI**, with no
+default — the choice is the confirmation, and there is no separate Complete
+button. Total, bottle count and whatever is still missing sit directly above
+them in a panel that is `sticky`, not `fixed`, so it keeps its own space and
+never hides the end of the page. Save errors, the saved confirmation and the
+bill number appear in that panel, where the thumb already is. They're the only
+brass on the screen; selected sizes use `text` fill with `paper` text.
 
 **Broadcast.** Recipient count is the biggest number on screen — it's the
 argument for the whole product. Send buttons are `ok` green, not accent, so

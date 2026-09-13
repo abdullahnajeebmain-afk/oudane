@@ -50,15 +50,14 @@ export default function Nav() {
     <>
       {/* ---------------- phone: bottom tab bar ------------------------- */}
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface desk:hidden">
-        <div
-          className="mx-auto grid max-w-md md:max-w-2xl"
-          style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
-        >
+        {/* Sized to content, then shared out: equal columns squeezed the owner's
+            six tabs until "Reservations" ran into "Messages" at 375px. */}
+        <div className="mx-auto flex max-w-md md:max-w-2xl">
           {items.map((it) => (
             <Link
               key={it.href}
               href={it.href}
-              className={`py-3 text-center text-[11px] ${
+              className={`flex-auto px-1 py-3 text-center text-[11px] ${
                 path === it.href ? 'font-semibold text-accent-deep' : 'text-muted'
               }`}
             >
