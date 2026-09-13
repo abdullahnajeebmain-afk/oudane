@@ -1,6 +1,7 @@
 // FILE: oudane/app/api/staff/route.js
 //
-// Owner-only account management: add a staff login, set a new password for one.
+// Owner-only account management: list staff, add a login, set a new password,
+// deactivate and reactivate.
 //
 // It runs on the server because both need the service-role key. The owner types
 // the password; nobody is emailed. Supabase's built-in mailer only delivers to
@@ -44,14 +45,53 @@ export async function POST(request) {
   }
 
   const { action, password } = body || {};
+  const admin = getSupabaseAdmin();
+
+  // Staff rows plus whether each login is switched off. The ban lives on the
+  // auth user, which the browser cannot read.
+  if (action === 'list') {
+    const [{ data: rows, error }, { data: users }] = await Promise.all([
+      admin.from('staff').select('id,name,is_owner')
+        .order('is_owner', { ascending: false }).order('name'),
+      // ponytail: first 1000 logins only; a perfume counter will not get near it.
+      admin.auth.admin.listUsers({ perPage: 1000 }),
+    ]);
+    if (error) return Response.json({ error: error.message }, { status: 500 });
+    const now = Date.now();
+    const banned = new Set(
+      (users?.users || [])
+        .filter((u) => u.banned_until && new Date(u.banned_until).getTime() > now)
+        .map((u) => u.id)
+    );
+    return Response.json({
+      staff: rows.map((r) => ({ ...r, active: !banned.has(r.id) })),
+    });
+  }
+
+  // Deactivate blocks sign-in and token refresh. Nothing is deleted: their name
+  // stays on every sale and movement they recorded.
+  // ponytail: a session already open keeps working until its access token
+  // expires (up to an hour). Add an `active` check to RLS if that hour matters.
+  if (action === 'deactivate' || action === 'reactivate') {
+    const { data: target } = await admin
+      .from('staff').select('id,is_owner').eq('id', body.id || '').maybeSingle();
+    if (!target) return Response.json({ error: 'No such staff member.' }, { status: 404 });
+    if (target.is_owner) {
+      return Response.json({ error: 'An owner account cannot be deactivated.' }, { status: 400 });
+    }
+    const { error } = await admin.auth.admin.updateUserById(target.id, {
+      ban_duration: action === 'deactivate' ? '876000h' : 'none', // ~100 years
+    });
+    if (error) return Response.json({ error: error.message }, { status: 400 });
+    return Response.json({ ok: true });
+  }
+
   if (typeof password !== 'string' || password.length < MIN_PASSWORD) {
     return Response.json(
       { error: `Password must be at least ${MIN_PASSWORD} characters.` },
       { status: 400 }
     );
   }
-
-  const admin = getSupabaseAdmin();
 
   if (action === 'create') {
     const name = (body.name || '').trim();

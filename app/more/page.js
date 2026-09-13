@@ -39,19 +39,16 @@ async function staffApi(payload) {
 
 export default function Page() {
   const [me, setMe] = useState(null);
-  const [staff, setStaff] = useState([]);
 
-  async function load() {
-    const { data: auth } = await supabase.auth.getUser();
-    if (!auth?.user) return;
-    const { data: rows } = await supabase
-      .from('staff').select('id,name,is_owner').order('is_owner', { ascending: false }).order('name');
-    setStaff(rows || []);
-    const mine = (rows || []).find((r) => r.id === auth.user.id);
-    setMe({ email: auth.user.email, name: mine?.name, isOwner: !!mine?.is_owner });
-  }
-
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    (async () => {
+      const { data: auth } = await supabase.auth.getUser();
+      if (!auth?.user) return;
+      const { data: mine } = await supabase
+        .from('staff').select('name,is_owner').eq('id', auth.user.id).maybeSingle();
+      setMe({ email: auth.user.email, name: mine?.name, isOwner: !!mine?.is_owner });
+    })();
+  }, []);
 
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
@@ -73,33 +70,69 @@ export default function Page() {
           </div>
         </section>
 
-        {me?.isOwner && <StaffSection staff={staff} onChange={load} />}
+        {me?.isOwner && <StaffSection />}
       </div>
     </div>
   );
 }
 
-function StaffSection({ staff, onChange }) {
+function StaffSection() {
+  const [staff, setStaff] = useState([]);
   const [resetting, setResetting] = useState(null); // staff id with the form open
+  const [busyId, setBusyId] = useState(null);
+  const [error, setError] = useState('');
+
+  async function load() {
+    try {
+      setStaff((await staffApi({ action: 'list' })).staff);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  useEffect(() => { load(); }, []);
+
+  // No confirm step: reactivating is one tap on the same row.
+  async function toggle(s) {
+    setBusyId(s.id); setError('');
+    try {
+      await staffApi({ action: s.active ? 'deactivate' : 'reactivate', id: s.id });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+    setBusyId(null);
+  }
 
   return (
     <>
       <section>
         <h2 className={label}>Staff</h2>
+        {error && <p className="mb-2 text-[13px] text-warn">{error}</p>}
         <div className="divide-y divide-line rounded-xl border border-line bg-surface">
           {staff.map((s) => (
             <div key={s.id} className="p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="truncate text-[16px] font-medium">{s.name}</p>
-                  <p className="text-[13px] text-muted">{s.is_owner ? 'Owner' : 'Staff'}</p>
-                </div>
-                {!s.is_owner && resetting !== s.id && (
-                  <button onClick={() => setResetting(s.id)} className={secondary}>
-                    Set new password
+              <p className={`truncate text-[16px] font-medium ${s.active ? '' : 'text-muted'}`}>{s.name}</p>
+              <p className="text-[13px] text-muted">
+                {s.is_owner ? 'Owner' : s.active ? 'Staff' : 'Staff · Deactivated, cannot sign in'}
+              </p>
+              {!s.is_owner && resetting !== s.id && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {s.active && (
+                    <button onClick={() => setResetting(s.id)} className={secondary}>
+                      Set new password
+                    </button>
+                  )}
+                  <button
+                    onClick={() => toggle(s)} disabled={busyId === s.id}
+                    className={s.active
+                      ? 'rounded-lg border border-warn/40 bg-warn/[0.06] px-4 py-3 text-[15px] font-medium text-warn transition-colors hover:bg-warn/10 disabled:opacity-50'
+                      : `${secondary} disabled:opacity-50`}
+                  >
+                    {busyId === s.id ? 'Saving…' : s.active ? 'Deactivate' : 'Reactivate'}
                   </button>
-                )}
-              </div>
+                </div>
+              )}
               {resetting === s.id && (
                 <SetPassword person={s} onDone={() => setResetting(null)} />
               )}
@@ -111,7 +144,7 @@ function StaffSection({ staff, onChange }) {
         </p>
       </section>
 
-      <AddStaff onAdded={onChange} />
+      <AddStaff onAdded={load} />
     </>
   );
 }
