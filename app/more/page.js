@@ -54,7 +54,7 @@ export default function Page() {
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
       <div className="space-y-6 desk:max-w-xl">
         <h1 className="text-[22px] font-semibold tracking-tight desk:text-[23px] desk:tracking-[-0.02em]">
-          More
+          Account
         </h1>
 
         <section>

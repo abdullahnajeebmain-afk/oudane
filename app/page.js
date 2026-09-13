@@ -32,6 +32,8 @@ const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const shortDate = (d) =>
   new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
+const DRAFT_KEY = 'oudane.billDraft';
+
 const focusVisible = (name) =>
   [...document.querySelectorAll(`[data-focus="${name}"]`)].find((el) => el.offsetParent)?.focus();
 const isDesk = () => window.matchMedia('(min-width: 1120px)').matches;
@@ -147,6 +149,34 @@ export default function BillScreen() {
 
     window.history.replaceState(null, '', window.location.pathname);
   }, [fragrances]);
+
+  // ---- draft: a bill in progress survives leaving the screen --------------
+  // The tab bar sits right under the pay buttons, and a mis-tap on it used to
+  // unmount this screen and throw away the number and cart with the customer
+  // still standing there. Session storage, so it lives as long as the tab and
+  // AuthGate clears it on sign-out. A reservation link in the URL still wins:
+  // its prefill runs later and replaces the cart.
+  const [draftReady, setDraftReady] = useState(false);
+  useEffect(() => {
+    try {
+      const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+      if (d) {
+        setPhone(d.phone || ''); setName(d.name || ''); setDeclined(!!d.declined);
+        setCart(d.cart || []); setReservation(d.reservation || null);
+        if (d.saleDate && d.saleDate !== todayISO()) { setSaleDate(d.saleDate); setShowDate(true); }
+      }
+    } catch { /* storage blocked or corrupt: start clean */ }
+    setDraftReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftReady) return;
+    const empty = !phone && !declined && cart.length === 0 && !reservation && saleDate === todayISO();
+    try {
+      if (empty) sessionStorage.removeItem(DRAFT_KEY);
+      else sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ phone, name, declined, cart, reservation, saleDate }));
+    } catch {}
+  }, [draftReady, phone, name, declined, cart, reservation, saleDate]);
 
   // ---- customer lookup once ten digits are in ----------------------------
   // Waits for typing to pause. cleanPhone keeps the last ten digits so a pasted
@@ -688,7 +718,7 @@ export default function BillScreen() {
 
         {/* Sticky, not fixed: it keeps its own space at the end of the column,
             so nothing can end up hidden underneath it. */}
-        <div className="sticky bottom-[41px] z-10 -mx-4 mt-auto border-t border-line bg-surface px-4 pb-4 pt-3">
+        <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] z-10 -mx-4 mt-auto border-t border-line bg-surface px-4 pb-4 pt-3">
           {messages}
           {bottles > 0 ? (
             <>

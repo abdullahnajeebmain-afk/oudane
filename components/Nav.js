@@ -8,6 +8,9 @@
 // read-only, the owner sees figures, full history and reversal. Messages is the
 // one whole screen only the owner gets, matching the RLS on the broadcast
 // tables — hiding the tab is the courtesy, the policy is the control.
+//
+// The tab bar's height is --tabbar-h (globals.css). The bill screen's pay panel
+// sticks on top of it using the same variable, so change it there, not here.
 
 'use client';
 
@@ -18,72 +21,144 @@ import { supabase } from '../lib/supabase';
 
 const ITEMS = [
   { href: '/',             label: 'Bill' },
-  { href: '/inventory',    label: 'Inventory' },
-  { href: '/sales',        label: 'Sales' },
-  { href: '/reservations', label: 'Reservations' },
-  { href: '/messages',     label: 'Messages', ownerOnly: true },
-  { href: '/more',         label: 'More' },
+  // "Stock" on the phone only: it frees the width that keeps Bill a real target
+  // when the owner has six tabs. The screen itself is still titled Inventory.
+  { href: '/inventory',    label: 'Inventory', short: 'Stock' },
+  { href: '/sales',        label: 'Sales',        count: 'flags' },
+  { href: '/reservations', label: 'Reservations', count: 'reservations' },
+  { href: '/messages',     label: 'Messages',     ownerOnly: true },
+  { href: '/more',         label: 'Account' },
 ];
+
+// Who is signed in, remembered for the tab so the owner's Messages tab is there
+// on first paint instead of pushing every other tab narrower half a second in.
+const WHO_KEY = 'oudane.who';
 
 export default function Nav() {
   const path = usePathname();
   const [who, setWho] = useState(null);
+  const [counts, setCounts] = useState({});
 
-  // Only the sidebar shows a name, but the fetch is cheap and runs once.
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const { data: auth } = await supabase.auth.getUser();
-      if (!auth?.user || cancelled) return;
+      // getSession reads local storage, so the cached row can be trusted only
+      // when it belongs to the user signed in right now.
+      const { data: sess } = await supabase.auth.getSession();
+      const uid = sess?.session?.user?.id;
+      if (!uid) return;
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(WHO_KEY) || 'null');
+        if (cached?.id === uid && !cancelled) setWho(cached);
+      } catch { /* storage blocked: fall through to the fetch */ }
+
       const { data: st } = await supabase
-        .from('staff').select('name,is_owner').eq('id', auth.user.id).maybeSingle();
-      if (!cancelled) setWho(st || null);
+        .from('staff').select('id,name,is_owner').eq('id', uid).maybeSingle();
+      if (cancelled) return;
+      setWho(st || null);
+      try { sessionStorage.setItem(WHO_KEY, JSON.stringify(st || null)); } catch {}
     })();
     return () => { cancelled = true; };
   }, []);
+
+  // Counts that end in money: reservations waiting to be collected, and for the
+  // owner, bills flagged for review. Refreshed on every navigation.
+  // ponytail: refetch per navigation, two head-only counts; subscribe to
+  // realtime if they ever need to move without a tap.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const [res, flags] = await Promise.all([
+        supabase.from('reservations').select('id', { count: 'exact', head: true })
+          .in('status', ['requested', 'confirmed']),
+        who?.is_owner
+          ? supabase.from('sale_flags').select('id', { count: 'exact', head: true }).is('resolved_at', null)
+          : Promise.resolve({ count: 0 }),
+      ]);
+      if (!cancelled) setCounts({ reservations: res.count || 0, flags: flags.count || 0 });
+    })();
+    return () => { cancelled = true; };
+  }, [path, who?.is_owner]);
 
   // Until the staff row loads, show the staff set rather than flashing a tab
   // away — a tab that appears and vanishes reads as a bug.
   const items = ITEMS.filter((it) => !it.ownerOnly || who?.is_owner);
 
+  // Nested routes (a future /sales/[id]) still light their parent tab.
+  const isActive = (href) =>
+    href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
+
+  // ponytail: below 360px the owner's six tabs plus a count do not fit, so the
+  // count hides there and tabs drop to 44px wide (desktop and 360px+ phones keep
+  // both). A shorter "Reservations" label is the upgrade if 320px phones matter.
+  const badge = (it, cls = '') => {
+    const n = it.count ? counts[it.count] : 0;
+    return n > 0 ? (
+      <span className={`rounded-full bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-text ${cls}`}>
+        {n}
+        <span className="sr-only">{it.count === 'flags' ? ' flagged' : ' open'}</span>
+      </span>
+    ) : null;
+  };
+
   return (
     <>
       {/* ---------------- phone: bottom tab bar ------------------------- */}
-      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface desk:hidden">
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] desk:hidden"
+      >
         {/* Sized to content, then shared out: equal columns squeezed the owner's
-            six tabs until "Reservations" ran into "Messages" at 375px. */}
+            six tabs until "Reservations" ran into "Messages". */}
         <div className="mx-auto flex max-w-md md:max-w-2xl">
-          {items.map((it) => (
-            <Link
-              key={it.href}
-              href={it.href}
-              className={`flex-auto px-1 py-3 text-center text-[11px] ${
-                path === it.href ? 'font-semibold text-accent-deep' : 'text-muted'
-              }`}
-            >
-              {it.label}
-            </Link>
-          ))}
+          {items.map((it) => {
+            const active = isActive(it.href);
+            return (
+              <Link
+                key={it.href}
+                href={it.href}
+                aria-current={active ? 'page' : undefined}
+                // The active tab is marked by shape, not only colour: brass and
+                // grey are nearly the same darkness, and a dim phone in daylight
+                // loses the difference.
+                className={`relative flex h-12 min-w-12 max-[359px]:min-w-11 flex-auto items-center justify-center gap-1 px-0.5 text-[13px] leading-none transition-colors max-[359px]:text-[12px] ${
+                  active
+                    ? 'font-semibold text-text before:absolute before:inset-x-1.5 before:top-0 before:h-[3px] before:rounded-b-sm before:bg-text'
+                    : 'font-medium text-muted'
+                }`}
+              >
+                {it.short || it.label}
+                {badge(it, 'max-[359px]:hidden')}
+              </Link>
+            );
+          })}
         </div>
       </nav>
 
       {/* ---------------- desktop: sidebar ------------------------------ */}
-      <nav className="hidden h-screen w-[196px] shrink-0 flex-col border-r border-line bg-surface px-3.5 py-6 desk:flex">
+      <nav
+        aria-label="Main"
+        className="hidden h-screen w-[196px] shrink-0 flex-col border-r border-line bg-surface px-3.5 py-6 desk:flex"
+      >
         <div className="mb-7 px-2.5 text-[20px] font-bold tracking-[-0.02em]">OUDANE</div>
 
         {items.map((it) => {
-          const active = path === it.href;
+          const active = isActive(it.href);
           return (
             <Link
               key={it.href}
               href={it.href}
-              className={`mb-1 rounded-lg px-3 py-2.5 text-[15px] transition-colors ${
+              aria-current={active ? 'page' : undefined}
+              // Every item carries a border, transparent when inactive, so the
+              // active one is not 2px taller and nothing below it jumps.
+              className={`mb-1 flex items-center justify-between rounded-lg border px-3 py-2.5 text-[15px] transition-colors ${
                 active
-                  ? 'border border-accent-line bg-accent-tint font-semibold text-accent-deep'
-                  : 'font-medium text-muted hover:bg-surface-2'
+                  ? 'border-accent-line bg-accent-tint font-semibold text-accent-deep'
+                  : 'border-transparent font-medium text-muted hover:bg-surface-2'
               }`}
             >
               {it.label}
+              {badge(it)}
             </Link>
           );
         })}
@@ -91,12 +166,12 @@ export default function Nav() {
         <div className="flex-1" />
 
         <div className="border-t border-line pt-3.5">
-          <p className="px-3 text-[13px] font-medium">
+          <p className="mb-2 truncate px-1 text-[13px] font-medium">
             {who?.name || (who?.is_owner ? 'Owner' : ' ')}
           </p>
           <button
             onClick={() => supabase.auth.signOut()}
-            className="px-3 pt-0.5 text-[12px] text-muted hover:text-text"
+            className="h-10 w-full rounded-lg border border-line bg-surface text-[14px] font-medium transition-colors hover:bg-surface-2"
           >
             Sign out
           </button>

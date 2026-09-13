@@ -45,6 +45,9 @@ export default function AuthGate({ children }) {
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === 'PASSWORD_RECOVERY') setMode('recover');
+      // A half-rung bill and the cached staff row belong to the person who
+      // signed out, not to whoever picks up the counter phone next.
+      if (event === 'SIGNED_OUT') { try { sessionStorage.clear(); } catch {} }
       setSession(s);
     });
     return () => sub.subscription.unsubscribe();
