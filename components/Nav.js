@@ -19,15 +19,17 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 
+// The phone bar holds at most five tabs. Messages is the owner's desk job, so on
+// the phone it lives inside More (the Account screen, which links to it) and
+// only the sidebar lists it. For staff that tab holds nothing but their account,
+// so it says Account.
 const ITEMS = [
   { href: '/',             label: 'Bill' },
-  // "Stock" on the phone only: it frees the width that keeps Bill a real target
-  // when the owner has six tabs. The screen itself is still titled Inventory.
-  { href: '/inventory',    label: 'Inventory', short: 'Stock' },
+  { href: '/inventory',    label: 'Inventory' },
   { href: '/sales',        label: 'Sales',        count: 'flags' },
   { href: '/reservations', label: 'Reservations', count: 'reservations' },
-  { href: '/messages',     label: 'Messages',     ownerOnly: true },
-  { href: '/more',         label: 'Account' },
+  { href: '/messages',     label: 'Messages',     ownerOnly: true, desktopOnly: true },
+  { href: '/more',         label: 'Account',      ownerPhoneLabel: 'More', alsoActiveOnPhone: '/messages' },
 ];
 
 // Who is signed in, remembered for the tab so the owner's Messages tab is there
@@ -88,9 +90,10 @@ export default function Nav() {
   const isActive = (href) =>
     href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
 
-  // ponytail: below 360px the owner's six tabs plus a count do not fit, so the
-  // count hides there and tabs drop to 44px wide (desktop and 360px+ phones keep
-  // both). A shorter "Reservations" label is the upgrade if 320px phones matter.
+  const phoneItems = items.filter((it) => !it.desktopOnly);
+
+  // ponytail: below 360px five tabs plus a count are tight, so the count hides
+  // there and tabs may drop to 44px wide (360px+ phones and desktop keep both).
   const badge = (it, cls = '') => {
     const n = it.count ? counts[it.count] : 0;
     return n > 0 ? (
@@ -108,11 +111,11 @@ export default function Nav() {
         aria-label="Main"
         className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] desk:hidden"
       >
-        {/* Sized to content, then shared out: equal columns squeezed the owner's
-            six tabs until "Reservations" ran into "Messages". */}
+        {/* Sized to content, then shared out, so a long label like
+            "Reservations" takes the width it needs. */}
         <div className="mx-auto flex max-w-md md:max-w-2xl">
-          {items.map((it) => {
-            const active = isActive(it.href);
+          {phoneItems.map((it) => {
+            const active = isActive(it.href) || (!!it.alsoActiveOnPhone && isActive(it.alsoActiveOnPhone));
             return (
               <Link
                 key={it.href}
@@ -127,7 +130,7 @@ export default function Nav() {
                     : 'font-medium text-muted'
                 }`}
               >
-                {it.short || it.label}
+                {(who?.is_owner && it.ownerPhoneLabel) || it.label}
                 {badge(it, 'max-[359px]:hidden')}
               </Link>
             );

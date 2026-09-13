@@ -11,6 +11,7 @@
 
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
@@ -53,9 +54,25 @@ export default function Page() {
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
       <div className="space-y-6 desk:max-w-xl">
+        {/* The owner's phone tab bar has four tabs plus this one, so on the phone
+            it is "More" and carries Messages. The desktop sidebar lists
+            Messages itself, so there it is simply Account. */}
         <h1 className="text-[22px] font-semibold tracking-tight desk:text-[23px] desk:tracking-[-0.02em]">
-          Account
+          {me?.isOwner ? <><span className="desk:hidden">More</span><span className="hidden desk:inline">Account</span></> : 'Account'}
         </h1>
+
+        {me?.isOwner && (
+          <Link
+            href="/messages"
+            className="flex min-h-16 items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4 transition-colors hover:bg-surface-2 desk:hidden"
+          >
+            <span>
+              <span className="block text-[16px] font-semibold">Messages</span>
+              <span className="block text-[13px] text-muted">Broadcasts to your customers</span>
+            </span>
+            <span className="shrink-0 text-[14px] font-medium">Open</span>
+          </Link>
+        )}
 
         <section>
           <h2 className={label}>Signed in</h2>
@@ -64,7 +81,7 @@ export default function Page() {
               <p className="truncate text-[16px] font-medium">{me?.name || ' '}</p>
               <p className="truncate text-[13px] text-muted">{me?.email || ' '}</p>
             </div>
-            <button onClick={() => supabase.auth.signOut()} className={secondary}>
+            <button onClick={() => supabase.auth.signOut()} className={`shrink-0 whitespace-nowrap ${secondary}`}>
               Sign out
             </button>
           </div>
