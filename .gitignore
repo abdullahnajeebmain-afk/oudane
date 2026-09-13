@@ -39,3 +39,10 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# impeccable — installed tool, reinstall with: npx impeccable install
+.claude/skills/impeccable/
+.claude/agents/impeccable-*.md
+
+# local backups
+*.bak
