@@ -375,10 +375,11 @@ export default function BillScreen() {
 
   // +91 is drawn, not typed, so staff don't add it themselves.
   const phoneInput = (big) => (
-    <div className="flex items-center rounded-lg border border-line bg-surface transition-colors focus-within:border-accent-deep">
-      <span className={`pl-4 pr-2 font-medium tabular-nums text-muted ${big ? 'text-[24px]' : 'text-[20px]'}`}>
-        +91
-      </span>
+    // Prefix, number and placeholder share one font size so they sit on one line.
+    <div className={`flex items-center rounded-lg border border-line bg-surface transition-colors focus-within:border-accent-deep ${
+      big ? 'text-[32px]' : 'text-[27px]'
+    }`}>
+      <span className="pl-4 pr-2 font-medium tabular-nums text-muted">+91</span>
       <input
         data-focus="phone" type="tel" inputMode="numeric" autoComplete="off"
         aria-label="Customer phone number"
@@ -395,9 +396,7 @@ export default function BillScreen() {
           }
         }}
         placeholder="10 digits"
-        className={`min-w-0 flex-1 bg-transparent py-3.5 pr-4 font-medium tabular-nums tracking-wide outline-none placeholder:text-[18px] placeholder:font-normal placeholder:tracking-normal ${
-          big ? 'text-[32px]' : 'text-[27px]'
-        }`}
+        className="min-w-0 flex-1 bg-transparent py-3.5 pr-4 font-medium tabular-nums tracking-wide outline-none placeholder:font-normal placeholder:tracking-normal"
       />
     </div>
   );
@@ -421,9 +420,9 @@ export default function BillScreen() {
     <button
       onClick={() => setDeclined(!declined)}
       aria-pressed={declined}
-      className={`min-h-12 w-full px-4 py-2 ${secondary} ${declined ? 'border-text' : ''}`}
+      className={`min-h-12 w-full whitespace-nowrap px-3 py-2 text-[14px]! ${secondary} ${declined ? 'border-text' : ''}`}
     >
-      {declined ? 'No number for this sale — tap to add one' : 'No number — customer won’t share'}
+      {declined ? 'No number — tap to add one' : 'No number — customer won’t share'}
     </button>
   );
 
