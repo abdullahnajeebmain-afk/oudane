@@ -22,6 +22,9 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 
 const RANGES = [['today', 'Today'], ['7', '7 days'], ['30', '30 days']];
+// Staff look back a week — enough to find a bill a customer returns with.
+// A display limit, not a security one: sales stay readable under RLS.
+const STAFF_RANGES = RANGES.slice(0, 2);
 // Staff pick a rough label — the owner opens the bill either way, so
 // "wrong fragrance" and "wrong size" were two buttons doing one job.
 const FLAG_REASONS = [
@@ -45,6 +48,8 @@ const REVERSAL_REASONS = [
   ['not_made',        'Billed by mistake — not made yet', true],
   ['other',           'Other',           false],
 ];
+// Labels for any stored flag reason, including older ones staff can no longer pick.
+const REASON_LABEL = Object.fromEntries([...REVERSAL_REASONS, ...FLAG_REASONS].map(([k, l]) => [k, l]));
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const clock = (d) =>
   new Date(d).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' });
@@ -93,7 +98,7 @@ export default function SalesPage() {
 
     const since = new Date();
     if (range === 'today') since.setHours(0, 0, 0, 0);
-    else since.setDate(since.getDate() - Number(range));
+    else since.setDate(since.getDate() - Number(!owner && range === '30' ? '7' : range));
 
     const [salesRes, dashRes, flagRes, fragRes] = await Promise.all([
       supabase.from('v_sales_enriched').select('*')
@@ -176,6 +181,7 @@ export default function SalesPage() {
     URL.revokeObjectURL(a.href);
   }
 
+  const ranges = isOwner ? RANGES : STAFF_RANGES;
   const rangeLabel = RANGES.find(([k]) => k === range)[1].toLowerCase();
 
   /* ---- pieces both layouts use ------------------------------------------ */
@@ -255,7 +261,7 @@ export default function SalesPage() {
         )}
 
         <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-2 p-1">
-          {RANGES.map(([k, label]) => (
+          {ranges.map(([k, label]) => (
             <button
               key={k} onClick={() => { setRange(k); setOnlyFlagged(false); }}
               className={`rounded-md py-2.5 text-[14px] ${
@@ -363,7 +369,7 @@ export default function SalesPage() {
           )}
 
           <div className="mb-3.5 inline-grid grid-flow-col gap-1 rounded-lg bg-surface-2 p-1">
-            {RANGES.map(([k, label]) => (
+            {ranges.map(([k, label]) => (
               <button
                 key={k} onClick={() => { setRange(k); setOnlyFlagged(false); }}
                 className={`rounded-md px-6 py-2.5 text-[14px] transition-colors ${
@@ -546,6 +552,12 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const live = bill.items.filter((it) => !it.is_reversal && !it.was_reversed);
 
   // Show one row per bottle. A reversal's negative row is folded into its
@@ -567,8 +579,12 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
       reason, note: note || null,
     });
     setBusy(false);
-    if (error) setErr(error.message.includes('duplicate') ? 'This bill is already flagged.' : error.message);
-    else onChanged();
+    if (!error) { onChanged(); return; }
+    setErr(
+      error.code === '23505' || error.message.includes('duplicate') ? 'This bill is already flagged.'
+      : /fetch|network/i.test(error.message) ? 'No internet connection — the flag was not sent. Try again.'
+      : `The flag was not sent (${error.message}). Try again, or tell the owner directly.`
+    );
   }
 
   async function resolveFlag(userId) {
@@ -625,8 +641,11 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
         <span className="flex items-baseline gap-3">
           <span className="text-[17px] font-semibold tabular-nums">{rupees(bill.total)}</span>
           {variant === 'panel' && (
-            <button onClick={onClose} className="text-[18px] leading-none text-muted hover:text-text">
-              ×
+            <button
+              onClick={onClose}
+              className="h-10 rounded-lg border border-line bg-surface px-3 text-[14px] font-medium transition-colors hover:bg-surface-2"
+            >
+              Close
             </button>
           )}
         </span>
@@ -644,7 +663,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
           <p className="mb-1.5 text-[11px] uppercase tracking-[0.14em] text-warn">
             Flagged by {flag.flagged_by_name || 'staff'} · {stamp(flag.created_at)}
           </p>
-          <p className="text-[15px] font-semibold capitalize">{flag.reason.replace(/_/g, ' ')}</p>
+          <p className="text-[15px] font-semibold">{REASON_LABEL[flag.reason] || flag.reason.replace(/_/g, ' ')}</p>
           {flag.note && <p className="mt-0.5 text-[14px] leading-snug text-muted">&ldquo;{flag.note}&rdquo;</p>}
         </div>
       )}
@@ -820,14 +839,22 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
     );
   }
 
+  // A real Close as well as tap-outside: when Flag is the only button, someone
+  // who just wants out may press it.
   return (
     <div className="fixed inset-0 z-30 flex items-end bg-text/40" onClick={onClose}>
       <div
-        className="mx-auto max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl border-t border-line bg-surface px-4 pb-6 pt-3 md:max-w-2xl"
+        role="dialog" aria-modal="true" aria-label={`Bill ${bill.bill_number}`}
+        className="mx-auto max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-xl border-t border-line bg-surface px-4 pb-6 pt-4 md:max-w-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-line" />
         {content}
+        <button
+          onClick={onClose}
+          className="mt-4 h-12 w-full rounded-lg border border-line bg-surface text-[15px] font-medium transition-colors hover:bg-surface-2"
+        >
+          Close
+        </button>
       </div>
     </div>
   );

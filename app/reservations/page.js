@@ -156,13 +156,17 @@ export default function ReservationsPage() {
   const segmented = VIEWS.map(([k, label]) => (
     <button
       key={k} onClick={() => setView(k)}
-      className={`rounded-md py-2.5 text-[14px] transition-colors desk:px-5 ${
+      aria-pressed={view === k}
+      className={`flex min-h-12 flex-col items-center justify-center rounded-md px-1 py-1.5 text-[13px] leading-tight transition-colors desk:flex-row desk:gap-1 desk:px-5 desk:text-[14px] ${
         view === k
           ? 'border border-line bg-surface font-semibold'
-          : 'font-medium text-muted desk:hover:text-text'
+          : 'font-medium text-muted hover:text-text'
       }`}
     >
-      {label} · {counts[k]}
+      {/* Stacked on the phone: four "Label · n" pairs do not fit one line at
+          375px, and a label that wraps mid-word reads as broken. */}
+      <span>{label}</span>
+      <span className="tabular-nums"><span className="hidden desk:inline">· </span>{counts[k]}</span>
     </button>
   ));
 
@@ -225,11 +229,11 @@ export default function ReservationsPage() {
     <>
       {/* ================= phone ======================================== */}
       <div className="space-y-4 desk:hidden">
-        <header className="flex items-baseline justify-between">
+        <header className="flex items-center justify-between gap-3">
           <h1 className="text-[22px] font-semibold tracking-tight">Reservations</h1>
           <button
             onClick={() => { setOpenId(null); setMode('add'); }}
-            className="text-[14px] font-medium text-accent-deep"
+            className="h-12 shrink-0 rounded-lg border border-line bg-surface px-4 text-[15px] font-medium transition-colors hover:bg-surface-2"
           >
             Add manually
           </button>
