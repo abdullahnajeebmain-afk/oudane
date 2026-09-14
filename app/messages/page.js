@@ -96,7 +96,9 @@ export default function MessagesPage() {
   }
 
   return (
-    <div className="p-4 desk:p-6">
+    // The desktop pane clips overflow (app/layout.js), so this screen scrolls
+    // itself like every other one. The phone column already has its padding.
+    <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
       {/* Only on the list: a broadcast and the new-broadcast form have their own way back. */}
       {view === 'list' && !openId && isOwner && (
         <div className="mb-4 desk:hidden"><BackToMore show /></div>
