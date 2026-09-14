@@ -5,9 +5,11 @@
 //   Owner: today's figures and the cash close, then the same list for a chosen
 //          range with discounts, flags and corrections, plus CSV export.
 //
-// Two layouts. Under 1120px: a stack, with a bill opening as a bottom sheet.
-// At or above it: tiles, a dense table, and the bill as a side panel — beside
-// the table from 1360px, laid over it below that so the table keeps its width.
+// Two zones, same order on both layouts: Today (one card, fixed to today) and
+// Bills (range, flagged, search, range figures, the list). Every box uses the
+// one `card` style so edges, corners and padding agree. Under 1120px the bill
+// opens as a bottom sheet; at or above it, as a side panel — beside the table
+// from 1360px, laid over it below that so the table keeps its width.
 //
 // "Today" is today in the shop (lib/shopTime.js, and v_dashboard in migration
 // 013). The close is worked out from the same rows as the list under it, so the
@@ -91,6 +93,31 @@ function itemsSummary(items) {
 
 const customerLabel = (b) => b.customer_name || b.customer_phone || 'Walk-in';
 
+// Rows come back one per bottle; group them into bills for display.
+function groupBills(rows) {
+  const map = new Map();
+  rows.forEach((r) => {
+    const key = r.bill_id || r.id;
+    if (!map.has(key)) {
+      map.set(key, {
+        key, bill_number: r.bill_number, sold_at: r.sold_at, payment_mode: r.payment_mode,
+        customer_name: r.customer_name, customer_phone: r.customer_phone,
+        items: [], total: 0, bottles: 0, flagged: false, hasReversal: false,
+      });
+    }
+    const b = map.get(key);
+    b.items.push(r);
+    b.total += Number(r.price);
+    b.bottles += r.is_reversal ? -1 : 1;
+    if (r.is_flagged) b.flagged = true;
+    if (r.is_reversal) b.hasReversal = true;
+  });
+  return [...map.values()].sort((a, b) => new Date(b.sold_at) - new Date(a.sold_at));
+}
+
+// One card style for every box on the screen, so edges, corners and padding agree.
+const card = 'rounded-xl border border-line bg-surface p-4';
+
 export default function SalesPage() {
   // null until known, so the owner's three ranges don't appear after a jump.
   const [isOwner, setIsOwner] = useState(null);
@@ -104,6 +131,12 @@ export default function SalesPage() {
   const [showTop, setShowTop] = useState(false);
   const [status, setStatus] = useState('loading');   // loading | ready | failed
   const [loadError, setLoadError] = useState('');
+  // Tapping Cash or UPI on the Today card narrows the list to today's bills paid
+  // that way — the list is the breakdown, so the card needs no list of its own.
+  const [modeFilter, setModeFilter] = useState(null);   // null | 'cash' | 'upi'
+  const [search, setSearch] = useState('');
+  // Flagged bills whatever the range: "2 flagged" must never lead to an empty list.
+  const [flaggedRows, setFlaggedRows] = useState([]);
 
   // The cached staff row (components/Nav.js) answers owner-or-not on first
   // paint; the fetch below confirms it.
@@ -142,41 +175,30 @@ export default function SalesPage() {
       setStatus('failed');
       return;
     }
+    const openFlags = flagRes?.data || [];
+    const flaggedNumbers = [...new Set(openFlags.map((f) => f.bill_number).filter(Boolean))];
+    const flaggedRes = flaggedNumbers.length
+      ? await supabase.from('v_sales_enriched').select('*').in('bill_number', flaggedNumbers)
+      : { data: [] };
+
     setRows(salesRes.data || []);
     setDash(dashRes?.data || null);
-    setFlags(flagRes?.data || []);
+    setFlags(openFlags);
+    setFlaggedRows(flaggedRes.data || []);
     setFragranceCount(fragRes?.count ?? 0);
     setStatus('ready');
   }
 
   useEffect(() => { load(); }, [range]);
 
-  // Rows come back one per bottle; group them into bills for display.
-  const bills = useMemo(() => {
-    const map = new Map();
-    rows.forEach((r) => {
-      const key = r.bill_id || r.id;
-      if (!map.has(key)) {
-        map.set(key, {
-          key, bill_number: r.bill_number, sold_at: r.sold_at, payment_mode: r.payment_mode,
-          customer_name: r.customer_name, customer_phone: r.customer_phone,
-          items: [], total: 0, bottles: 0, flagged: false, hasReversal: false,
-        });
-      }
-      const b = map.get(key);
-      b.items.push(r);
-      b.total += Number(r.price);
-      b.bottles += r.is_reversal ? -1 : 1;
-      if (r.is_flagged) b.flagged = true;
-      if (r.is_reversal) b.hasReversal = true;
-    });
-    return [...map.values()].sort((a, b) => new Date(b.sold_at) - new Date(a.sold_at));
-  }, [rows]);
+  const bills = useMemo(() => groupBills(rows), [rows]);
+  const flaggedBills = useMemo(() => groupBills(flaggedRows), [flaggedRows]);
 
   // The open bill is looked up by key so it refreshes after a correction.
-  const openBill = openKey ? bills.find((b) => b.key === openKey) || null : null;
+  const openBill = openKey
+    ? bills.find((b) => b.key === openKey) || flaggedBills.find((b) => b.key === openKey) || null
+    : null;
   const openFlag = openBill ? flags.find((f) => openBill.items.some((it) => it.id === f.sale_id)) : null;
-  const shownBills = onlyFlagged ? bills.filter((b) => b.flagged) : bills;
 
   // Today's close, from the same rows as the list. Every range includes today,
   // so switching range never changes these numbers. Reversal rows carry the
@@ -189,7 +211,7 @@ export default function SalesPage() {
       return { list, total: list.reduce((s, b) => s + b.total, 0) };
     };
     return {
-      cash: pick('cash'), upi: pick('upi'),
+      todays, cash: pick('cash'), upi: pick('upi'),
       revenue: todays.reduce((s, b) => s + b.total, 0),
       bottles: todays.reduce((s, b) => s + b.bottles, 0),
     };
@@ -253,29 +275,27 @@ export default function SalesPage() {
   const rangeLabel = RANGES.find(([k]) => k === range)[1].toLowerCase();
   const openFlagsCount = flags.length;
 
+  // What the list shows: flagged bills (any date), or today's cash / UPI bills,
+  // or the chosen range — then narrowed by the search box.
+  const q = search.trim();
+  const baseBills = onlyFlagged ? flaggedBills
+    : modeFilter ? close[modeFilter].list
+    : bills;
+  const shownBills = q
+    ? baseBills.filter((b) => String(b.bill_number || '').includes(q) || (b.customer_phone || '').includes(q))
+    : baseBills;
+
+  const captureLow = dash?.capture_rate_30d != null && Number(dash.capture_rate_30d) < CAPTURE_TARGET;
+
+  function pickMode(mode) {
+    setOnlyFlagged(false);
+    setModeFilter(modeFilter === mode ? null : mode);
+  }
+
   /* ---- pieces both layouts use ------------------------------------------ */
 
   const exportButton = isOwner && rows.length > 0 && (
     <button onClick={exportCsv} className={`h-12 shrink-0 px-4 ${secondary}`}>Export CSV</button>
-  );
-
-  const rangePicker = isOwner !== null && (
-    <div
-      className="grid gap-1 rounded-lg bg-surface-2 p-1 desk:inline-grid desk:grid-flow-col"
-      style={{ gridTemplateColumns: `repeat(${ranges.length}, minmax(0, 1fr))` }}
-    >
-      {ranges.map(([k, text]) => (
-        <button
-          key={k} aria-pressed={range === k}
-          onClick={() => { setRange(k); setOnlyFlagged(false); }}
-          className={`min-h-11 rounded-md px-4 text-[14px] transition-colors desk:px-6 ${
-            range === k ? 'border border-line bg-surface font-semibold' : 'font-medium text-muted hover:text-text'
-          }`}
-        >
-          {text}
-        </button>
-      ))}
-    </div>
   );
 
   const failedBox = status === 'failed' ? (
@@ -286,140 +306,162 @@ export default function SalesPage() {
     </div>
   ) : null;
 
-  // The owner's daily close. Stays on today whatever range is chosen below it.
-  const closeBox = isOwner && status === 'ready' ? (
-    <section className="rounded-xl border border-line bg-surface p-4">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <h2 className="text-[17px] font-semibold">Today’s close</h2>
-        <span className="text-[13px] tabular-nums text-muted">
-          {close.bottles} bottle{close.bottles === 1 ? '' : 's'} · {rupees(close.revenue)}
-        </span>
+  // ---- Today zone: one card, fixed to today whatever the range below ----
+  // Revenue leads; Cash and UPI are the close. Tapping either filters the list.
+  const todayCard = isOwner && status === 'ready' ? (
+    <section aria-labelledby="today-h" className={`${card} desk:grid desk:grid-cols-3 desk:gap-4`}>
+      <div className="desk:pr-2">
+        <h2 id="today-h" className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Today</h2>
+        <p className="mt-1 text-[30px] font-semibold leading-tight tabular-nums">{rupees(close.revenue)}</p>
+        <p className="text-[13px] tabular-nums text-muted">
+          {close.bottles} bottle{close.bottles === 1 ? '' : 's'} · {close.todays.length} bill{close.todays.length === 1 ? '' : 's'}
+          {dash && ` · ${rupees(dash.revenue_month)} this month`}
+        </p>
       </div>
-      <div className="grid gap-3 desk:grid-cols-2">
-        {[['cash', 'Cash'], ['upi', 'UPI']].map(([mode, title]) => (
-          <div key={mode} className={mode === 'cash' ? 'rounded-lg border border-accent-line bg-accent-tint p-3.5' : 'rounded-lg border border-line p-3.5'}>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[14px] font-medium">{title}</span>
-              <span className={`text-[24px] font-semibold tabular-nums ${mode === 'cash' ? 'text-accent-deep' : ''}`}>
-                {rupees(close[mode].total)}
+      <div className="mt-4 grid grid-cols-2 gap-3 border-t border-line pt-4 desk:col-span-2 desk:mt-0 desk:border-t-0 desk:pt-0">
+        {[['cash', 'Cash', 'in the drawer'], ['upi', 'UPI', 'to the account']].map(([mode, title, note]) => {
+          const on = modeFilter === mode;
+          return (
+            <button
+              key={mode} onClick={() => pickMode(mode)} aria-pressed={on}
+              className={`min-h-16 rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                on ? 'border-text bg-surface-2' : 'border-line bg-surface hover:bg-surface-2'
+              }`}
+            >
+              <span className="flex items-baseline justify-between gap-2">
+                <span className="text-[13px] font-medium text-muted">{title}</span>
+                <span className="text-[13px] tabular-nums text-muted">
+                  {close[mode].list.length} bill{close[mode].list.length === 1 ? '' : 's'}
+                </span>
               </span>
-            </div>
-            <p className="text-[13px] text-muted">
-              {close[mode].list.length} bill{close[mode].list.length === 1 ? '' : 's'}
-              {mode === 'cash' && ' · the drawer should hold this much from today’s sales'}
-            </p>
-            {close[mode].list.length > 0 && (
-              <ul className="mt-2 divide-y divide-line border-t border-line">
-                {close[mode].list.map((b) => (
-                  <li key={b.key}>
-                    <button
-                      onClick={() => setOpenKey(b.key)}
-                      className="flex min-h-11 w-full items-center justify-between gap-2 py-1.5 text-left text-[14px] tabular-nums"
-                    >
-                      <span className="min-w-0 truncate">
-                        {b.bill_number ? `#${b.bill_number}` : 'Bill'} · {clock(b.sold_at)}
-                        {b.hasReversal && <span className="text-warn"> · corrected</span>}
-                      </span>
-                      <span className="shrink-0 font-medium">{rupees(b.total)}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ))}
+              <span className="block text-[20px] font-semibold tabular-nums">{rupees(close[mode].total)}</span>
+              <span className="block truncate text-[13px] text-muted">{on ? 'shown below' : note}</span>
+            </button>
+          );
+        })}
       </div>
     </section>
   ) : null;
 
-  const captureLow = dash?.capture_rate_30d != null && Number(dash.capture_rate_30d) < CAPTURE_TARGET;
-
-  const tiles = isOwner && dash ? (
-    <div className="grid grid-cols-2 gap-2 desk:grid-cols-3 desk:gap-2.5">
-      <Tile label="Revenue today" value={rupees(close.revenue)} sub={`${rupees(dash.revenue_month)} this month`} accent />
-      <Tile label="Bottles today" value={close.bottles} sub={`${dash.bottles_month} this month`} />
-      <Tile
-        label="Numbers captured" value={dash.capture_rate_30d == null ? '—' : `${dash.capture_rate_30d}%`}
-        sub={dash.capture_rate_30d == null ? 'no sales yet'
-          : captureLow ? `Below ${CAPTURE_TARGET}% — remind staff to ask every customer` : `of sales, 30 days · ${dash.customers_total} customers`}
-        warn={captureLow}
-        className="col-span-2 desk:col-span-1"
-      />
-    </div>
+  // Only when it needs acting on. A healthy rate is not news.
+  const captureWarning = isOwner && captureLow ? (
+    <p role="status" className="flex min-h-12 items-center rounded-xl border border-warn/40 bg-warn/[0.06] px-4 py-2 text-[14px] text-warn">
+      Only {dash.capture_rate_30d}% of sales had a phone number (30 days). Ask every customer.
+    </p>
   ) : null;
 
-  const flagBar = isOwner && openFlagsCount > 0 ? (
-    <button
-      onClick={() => setOnlyFlagged(!onlyFlagged)} aria-pressed={onlyFlagged}
-      className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg border border-warn/40 bg-warn/10 px-4 py-2"
+  // ---- Bills zone ----
+  const rangePicker = isOwner !== null && (
+    <div
+      className="grid gap-1 rounded-lg bg-surface-2 p-1"
+      style={{ gridTemplateColumns: `repeat(${ranges.length}, minmax(0, 1fr))` }}
     >
-      <span className="text-[15px] font-semibold text-warn">
-        {openFlagsCount} bill{openFlagsCount > 1 ? 's' : ''} flagged for review
-      </span>
-      <span className="text-[14px] font-medium text-warn">{onlyFlagged ? 'Show all bills' : 'Show flagged'}</span>
+      {ranges.map(([k, text]) => (
+        <button
+          key={k} aria-pressed={range === k && !modeFilter && !onlyFlagged}
+          onClick={() => { setRange(k); setOnlyFlagged(false); setModeFilter(null); }}
+          className={`min-h-11 rounded-md px-4 text-[14px] transition-colors ${
+            range === k && !modeFilter && !onlyFlagged
+              ? 'border border-line bg-surface font-semibold' : 'font-medium text-muted hover:text-text'
+          }`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+
+  const flaggedToggle = openFlagsCount > 0 && (isOwner || flaggedBills.length > 0) ? (
+    <button
+      onClick={() => { setModeFilter(null); setOnlyFlagged(!onlyFlagged); }} aria-pressed={onlyFlagged}
+      className={`h-12 shrink-0 rounded-lg border px-4 text-[15px] font-semibold transition-colors ${
+        onlyFlagged ? 'border-warn bg-warn text-paper' : 'border-warn/40 bg-warn/[0.06] text-warn hover:bg-warn/10'
+      }`}
+    >
+      Flagged · {openFlagsCount}
     </button>
   ) : null;
 
-  // Range-dependent summary: sits under the range picker it depends on.
-  const rangeSummary = isOwner && status === 'ready' && rows.length > 0 ? (
-    <div className="grid grid-cols-2 gap-2">
-      <button
-        onClick={() => setShowTop(true)}
-        className="rounded-lg border border-line bg-surface p-3.5 text-left transition-colors hover:bg-surface-2"
-      >
-        <span className="mb-1 block text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Top seller · {rangeLabel}</span>
-        <span className="block text-[17px] font-semibold leading-tight">{topFragrances[0]?.[0] ?? '—'}</span>
-        <span className="mt-1 block text-[13px] tabular-nums text-muted">
-          {topFragrances[0] ? `${topFragrances[0][1]} sold · see all` : 'no sales yet'}
-        </span>
-      </button>
-      <Tile
-        label={`Average bill · ${rangeLabel}`} value={average ? rupees(average.bill) : '—'}
-        sub={average ? `${average.bottles} bottles per bill` : 'no sales yet'}
+  const searchBox = (
+    <div>
+      <label htmlFor="bill-search" className="sr-only">Find a bill by bill number or phone</label>
+      <input
+        id="bill-search" type="tel" inputMode="numeric" value={search}
+        onChange={(e) => setSearch(e.target.value.replace(/\D/g, ''))}
+        placeholder="Find a bill: bill number or phone"
+        className="h-12 w-full rounded-lg border border-line bg-surface px-4 text-base tabular-nums outline-none transition-colors focus:border-accent"
       />
     </div>
-  ) : null;
+  );
 
-  const discountBox = isOwner && (discounts.offers > 0 || discounts.approved > 0) ? (
-    <div className="rounded-lg border border-line bg-surface p-3.5">
-      <p className={label}>Discounts · {rangeLabel}</p>
-      {discounts.offers > 0 && (
-        <div className="text-[15px] tabular-nums">
-          <p>
-            <span className="font-semibold">{discounts.offerBottles} bottle{discounts.offerBottles === 1 ? '' : 's'}</span>{' '}
-            discounted by offers · {rupees(discounts.offers)} off normal prices
-          </p>
-          <ul className="mt-1 text-[13px] text-muted">
-            {discounts.byOffer.map(([n, v]) => (
-              <li key={n}>{n}: {v.bottles} bottle{v.bottles === 1 ? '' : 's'}, {rupees(v.off)} off</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {discounts.approved > 0 && (
-        <p className={`text-[15px] tabular-nums ${discounts.offers > 0 ? 'mt-2.5' : ''}`}>
-          <span className="font-semibold">{discounts.approvedBottles} bottle{discounts.approvedBottles === 1 ? '' : 's'}</span>{' '}
-          at owner-approved prices · {rupees(discounts.approved)} off
+  // Range figures, on the same card style and grid as everything else. They
+  // follow the range picker above them and are hidden while a filter is on.
+  const rangeCards = isOwner && status === 'ready' && !onlyFlagged && !modeFilter && rows.length > 0 ? (
+    <div className="grid grid-cols-2 gap-3 desk:grid-cols-3">
+      <button onClick={() => setShowTop(true)} className={`${card} text-left transition-colors hover:bg-surface-2`}>
+        <span className="block text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Top seller</span>
+        <span className="mt-1 block truncate text-[17px] font-semibold leading-[1.45]">{topFragrances[0]?.[0] ?? '—'}</span>
+        <span className="block text-[13px] tabular-nums text-muted">
+          {topFragrances[0] ? `${topFragrances[0][1]} sold · ` : ''}<span className="font-medium text-text">See all</span>
+        </span>
+      </button>
+      <div className={card}>
+        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Average bill</p>
+        <p className="mt-1 text-[20px] font-semibold leading-tight tabular-nums">{average ? rupees(average.bill) : '—'}</p>
+        <p className="text-[13px] tabular-nums text-muted">{average ? `${average.bottles} bottles per bill` : 'no sales yet'}</p>
+      </div>
+      <div className={`${card} col-span-2 desk:col-span-1`}>
+        <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Discounts</p>
+        <p className="mt-1 text-[20px] font-semibold leading-tight tabular-nums">
+          {discounts.offers + discounts.approved > 0 ? `${rupees(discounts.offers + discounts.approved)} off` : 'None'}
         </p>
-      )}
+        <p className="truncate text-[13px] tabular-nums text-muted" title={discounts.byOffer.map(([n, v]) => `${n}: ${v.bottles}`).join(', ')}>
+          {discounts.offers + discounts.approved > 0
+            ? [
+                discounts.offerBottles && `${discounts.offerBottles} by offers`,
+                discounts.approvedBottles && `${discounts.approvedBottles} owner-approved`,
+              ].filter(Boolean).join(' · ')
+            : 'no bottles discounted'}
+        </p>
+      </div>
     </div>
   ) : null;
 
-  const emptyText = onlyFlagged ? 'No flagged bills in this period.' : 'No sales in this period.';
+  // Says what the list is showing when it is not simply the chosen range.
+  const listNote = onlyFlagged ? `Flagged bills, any date · ${shownBills.length}`
+    : modeFilter ? `Today’s ${modeFilter === 'upi' ? 'UPI' : 'cash'} bills · ${rupees(close[modeFilter].total)}`
+    : null;
+
+  const listHeader = listNote ? (
+    <div className="flex min-h-12 items-center justify-between gap-3">
+      <p className="text-[14px] font-medium">{listNote}</p>
+      <button onClick={() => { setOnlyFlagged(false); setModeFilter(null); }} className={`h-11 shrink-0 px-4 ${secondary}`}>
+        Show all bills
+      </button>
+    </div>
+  ) : null;
+
+  const emptyText = q ? `No bill matches “${q}”.`
+    : onlyFlagged ? 'No flagged bills.'
+    : modeFilter ? `No ${modeFilter === 'upi' ? 'UPI' : 'cash'} bills today.`
+    : 'No sales in this period.';
 
   const phoneRows = (
-    <div className="rounded-xl border border-line bg-surface">
+    <div className="overflow-hidden rounded-xl border border-line bg-surface">
       {status === 'loading' && <p role="status" className="p-5 text-center text-[14px] text-muted">Loading sales…</p>}
       {status === 'ready' && shownBills.length === 0 && <p className="p-5 text-center text-[14px] text-muted">{emptyText}</p>}
       {status === 'ready' && shownBills.map((b, i) => (
         <button
           key={b.key} onClick={() => setOpenKey(b.key)}
-          className={`flex min-h-16 w-full items-center justify-between gap-3 p-3.5 text-left transition-colors hover:bg-surface-2 ${
+          className={`flex min-h-16 w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2 ${
             i < shownBills.length - 1 ? 'border-b border-line' : ''
           }`}
         >
           <span className="min-w-0">
-            <span className="text-[15px] font-medium">{customerLabel(b)}</span>
+            {/* Bill number first: it is what a returning customer holds. */}
+            <span className="text-[15px] font-medium tabular-nums">
+              {b.bill_number ? `#${b.bill_number} · ` : ''}{customerLabel(b)}
+            </span>
             {b.flagged && (
               <span className="ml-2 rounded bg-warn/15 px-1.5 py-0.5 text-[12px] font-semibold text-warn">flagged</span>
             )}
@@ -427,125 +469,132 @@ export default function SalesPage() {
               {itemsSummary(b.items).map((it) => it.reversed ? `${it.label} (reversed)` : it.label).join(', ')}
             </span>
             <span className="block text-[13px] tabular-nums text-muted">
-              {[b.bill_number && `#${b.bill_number}`, b.payment_mode?.toUpperCase(), stamp(b.sold_at)].filter(Boolean).join(' · ')}
+              {[b.payment_mode?.toUpperCase(), range === 'today' && !onlyFlagged ? clock(b.sold_at) : stamp(b.sold_at)].filter(Boolean).join(' · ')}
             </span>
           </span>
-          <span className={`shrink-0 text-[15px] font-semibold tabular-nums ${b.hasReversal ? 'text-muted' : ''}`}>
+          <span className={`shrink-0 text-right text-[15px] font-semibold tabular-nums ${b.hasReversal ? 'text-muted' : ''}`}>
             {rupees(b.total)}
-            {b.hasReversal && <span className="block text-right text-[12px] font-medium text-warn">corrected</span>}
+            {b.hasReversal && <span className="block text-[12px] font-medium text-warn">corrected</span>}
           </span>
         </button>
       ))}
     </div>
   );
 
+  const billSheet = (variant) => openBill && (
+    <BillSheet
+      key={openBill.key} bill={openBill} isOwner={isOwner} flag={openFlag} variant={variant}
+      onClose={() => setOpenKey(null)} onChanged={() => load({ quiet: true })}
+    />
+  );
+
   // =========================================================================
   return (
     <>
       {/* ================= phone: stacked ================================ */}
-      <div className="space-y-4 desk:hidden">
-        <header className="flex items-center justify-between gap-3">
-          <h1 className="text-[22px] font-semibold tracking-tight">Sales</h1>
-          {exportButton}
-        </header>
+      <div className="space-y-5 desk:hidden">
+        <h1 className="text-[22px] font-semibold tracking-tight">Sales</h1>
 
         {failedBox}
-        {tiles}
-        {closeBox}
-        {flagBar}
-        {rangePicker}
-        {rangeSummary}
-        {discountBox}
-        {phoneRows}
+        {todayCard}
+        {captureWarning}
 
-        {openBill && (
-          <BillSheet
-            key={openBill.key} bill={openBill} isOwner={isOwner} flag={openFlag} variant="sheet"
-            onClose={() => setOpenKey(null)} onChanged={() => load({ quiet: true })}
-          />
-        )}
+        <section aria-label="Bills" className="space-y-3">
+          <div className="flex gap-2">
+            <div className="min-w-0 flex-1">{rangePicker}</div>
+            {flaggedToggle}
+          </div>
+          {searchBox}
+          {rangeCards}
+          {listHeader}
+          {phoneRows}
+          {exportButton && <div className="[&>button]:w-full">{exportButton}</div>}
+        </section>
+
+        {billSheet('sheet')}
       </div>
 
       {/* ================= desktop: table + side panel =================== */}
       <div className="hidden h-screen desk:flex">
         <div className="min-w-0 flex-1 overflow-y-auto p-6">
-          <div className="max-w-5xl space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Sales</h1>
-              {exportButton}
-            </div>
+          <div className="max-w-5xl space-y-5">
+            <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Sales</h1>
 
             {failedBox}
-            {tiles}
-            {closeBox}
-            {flagBar}
-            {rangePicker}
-            {rangeSummary && <div className="max-w-2xl">{rangeSummary}</div>}
-            {discountBox && <div className="max-w-2xl">{discountBox}</div>}
+            {todayCard}
+            {captureWarning}
 
-            <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-              {status === 'loading' && <p role="status" className="p-6 text-center text-[14px] text-muted">Loading sales…</p>}
-              {status === 'ready' && shownBills.length === 0 && <p className="p-6 text-center text-[14px] text-muted">{emptyText}</p>}
-              {status === 'ready' && shownBills.length > 0 && (
-                <table className="w-full table-fixed border-collapse">
-                  <thead>
-                    <tr>
-                      {[['Customer', 'w-[24%]'], ['Bill', 'w-[9%]'], ['Items', ''], ['Payment', 'w-[10%]'], ['Time', 'w-[14%]']].map(([h, w]) => (
-                        <th key={h} className={`${w} border-b border-line bg-paper px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted`}>{h}</th>
-                      ))}
-                      <th className="w-[12%] border-b border-line bg-paper px-3.5 py-2.5 text-right text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shownBills.map((b) => {
-                      const selected = openKey === b.key;
-                      const summary = itemsSummary(b.items);
-                      return (
-                        <tr
-                          key={b.key} onClick={() => setOpenKey(b.key)}
-                          className={`cursor-pointer border-b border-line last:border-b-0 ${selected ? 'bg-accent-tint' : 'hover:bg-surface-2'}`}
-                        >
-                          <td className="truncate px-3.5 py-3 text-[15px] font-medium">
-                            {/* A real button so the bill opens from the keyboard too. */}
-                            <button
-                              onClick={(e) => { e.stopPropagation(); setOpenKey(b.key); }} aria-expanded={selected}
-                              className="max-w-full truncate text-left underline-offset-4 outline-none focus-visible:underline"
-                            >
+            <section aria-label="Bills" className="space-y-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-[340px]">{rangePicker}</div>
+                {flaggedToggle}
+                <div className="min-w-[240px] flex-1">{searchBox}</div>
+                {exportButton}
+              </div>
+              {rangeCards}
+              {listHeader}
+
+              <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+                {status === 'loading' && <p role="status" className="p-6 text-center text-[14px] text-muted">Loading sales…</p>}
+                {status === 'ready' && shownBills.length === 0 && <p className="p-6 text-center text-[14px] text-muted">{emptyText}</p>}
+                {status === 'ready' && shownBills.length > 0 && (
+                  <table className="w-full table-fixed border-collapse">
+                    <thead>
+                      <tr>
+                        {[['Bill', 'w-[10%]'], ['Customer', 'w-[22%]'], ['Items', ''], ['Payment', 'w-[10%]'], ['Time', 'w-[14%]']].map(([h, w]) => (
+                          <th key={h} className={`${w} border-b border-line bg-paper px-4 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted`}>{h}</th>
+                        ))}
+                        <th className="w-[12%] border-b border-line bg-paper px-4 py-2.5 text-right text-[11px] font-medium uppercase tracking-[0.14em] text-muted">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shownBills.map((b) => {
+                        const selected = openKey === b.key;
+                        const summary = itemsSummary(b.items);
+                        return (
+                          <tr
+                            key={b.key} onClick={() => setOpenKey(b.key)}
+                            className={`cursor-pointer border-b border-line last:border-b-0 ${selected ? 'bg-surface-2' : 'hover:bg-surface-2'}`}
+                          >
+                            <td className="px-4 py-3 text-[15px] tabular-nums">
+                              {/* A real button so the bill opens from the keyboard too. */}
+                              <button
+                                onClick={(e) => { e.stopPropagation(); setOpenKey(b.key); }} aria-expanded={selected}
+                                className="font-medium underline-offset-4 outline-none focus-visible:underline"
+                              >
+                                {b.bill_number ? `#${b.bill_number}` : 'Bill'}
+                              </button>
+                            </td>
+                            <td className="truncate px-4 py-3 text-[15px]">
                               {customerLabel(b)}
-                            </button>
-                            {b.flagged && <span className="ml-2 rounded bg-warn/15 px-1.5 py-0.5 text-[12px] font-semibold text-warn">flagged</span>}
-                          </td>
-                          <td className="px-3.5 py-3 text-[15px] tabular-nums text-muted">{b.bill_number ? `#${b.bill_number}` : '—'}</td>
-                          <td className="truncate px-3.5 py-3 text-[14px] text-muted" title={summary.map((it) => it.label).join(', ')}>
-                            {summary.map((it, n, arr) => (
-                              <span key={it.label} className={it.reversed ? 'line-through' : ''}>
-                                {it.label}{n < arr.length - 1 ? ', ' : ''}
-                              </span>
-                            ))}
-                          </td>
-                          <td className="px-3.5 py-3 text-[13px] font-medium text-muted">{b.payment_mode?.toUpperCase() || '—'}</td>
-                          <td className="whitespace-nowrap px-3.5 py-3 text-[14px] tabular-nums text-muted">
-                            {range === 'today' ? clock(b.sold_at) : stamp(b.sold_at)}
-                          </td>
-                          <td className={`whitespace-nowrap px-3.5 py-3 text-right text-[15px] font-semibold tabular-nums ${b.hasReversal ? 'text-muted' : ''}`}>
-                            {rupees(b.total)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
+                              {b.flagged && <span className="ml-2 rounded bg-warn/15 px-1.5 py-0.5 text-[12px] font-semibold text-warn">flagged</span>}
+                            </td>
+                            <td className="truncate px-4 py-3 text-[14px] text-muted" title={summary.map((it) => it.label).join(', ')}>
+                              {summary.map((it, n, arr) => (
+                                <span key={it.label} className={it.reversed ? 'line-through' : ''}>
+                                  {it.label}{n < arr.length - 1 ? ', ' : ''}
+                                </span>
+                              ))}
+                            </td>
+                            <td className="px-4 py-3 text-[13px] font-medium text-muted">{b.payment_mode?.toUpperCase() || '—'}</td>
+                            <td className="whitespace-nowrap px-4 py-3 text-[14px] tabular-nums text-muted">
+                              {range === 'today' && !onlyFlagged ? clock(b.sold_at) : stamp(b.sold_at)}
+                            </td>
+                            <td className={`whitespace-nowrap px-4 py-3 text-right text-[15px] font-semibold tabular-nums ${b.hasReversal ? 'text-muted' : ''}`}>
+                              {rupees(b.total)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </section>
           </div>
         </div>
 
-        {openBill && (
-          <BillSheet
-            key={openBill.key} bill={openBill} isOwner={isOwner} flag={openFlag} variant="panel"
-            onClose={() => setOpenKey(null)} onChanged={() => load({ quiet: true })}
-          />
-        )}
+        {billSheet('panel')}
       </div>
 
       {showTop && (
@@ -558,15 +607,7 @@ export default function SalesPage() {
   );
 }
 
-function Tile({ label: text, value, sub, accent, warn, className = '' }) {
-  return (
-    <div className={`rounded-lg border bg-surface p-3.5 ${warn ? 'border-warn/50' : 'border-line'} ${className}`}>
-      <p className="mb-1 text-[11px] font-medium uppercase tracking-[0.14em] text-muted">{text}</p>
-      <p className={`text-[24px] font-semibold tabular-nums ${accent ? 'text-accent-deep' : warn ? 'text-warn' : ''}`}>{value}</p>
-      {sub && <p className={`mt-0.5 text-[13px] tabular-nums ${warn ? 'font-medium text-warn' : 'text-muted'}`}>{sub}</p>}
-    </div>
-  );
-}
+
 
 function useEscape(onClose) {
   useEffect(() => {
