@@ -28,7 +28,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, cleanPhone, isValidPhone, DEFAULT_PRICES, SIZES } from '../lib/supabase';
 import { priceBill, isRunning, describeOffer } from '../lib/offers';
 
-const todayISO = () => new Date().toISOString().slice(0, 10);
+import { todayISO, shopNoon } from '../lib/shopTime';
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const shortDate = (d) =>
   new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
@@ -362,9 +362,9 @@ export default function BillScreen() {
       if (bnErr) throw bnErr;
 
       const billId = crypto.randomUUID();
-      const soldAt = saleDate === todayISO()
-        ? new Date().toISOString()
-        : new Date(`${saleDate}T12:00:00`).toISOString();
+      // A back-dated sale lands at midday in the shop on that date, whatever
+      // timezone the phone is set to.
+      const soldAt = saleDate === todayISO() ? new Date().toISOString() : shopNoon(saleDate);
 
       // One row per bottle (the oil trigger fires once each), priced by
       // lib/offers.js. list_price and offer_id or price_reason explain any
