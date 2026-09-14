@@ -5,13 +5,11 @@
 //
 // Three things here are not obvious and are load-bearing:
 //
-//   * You cannot edit the wording. Details_CLAUDE_2 §12 asks for "a template
-//     that can be edited before sending", but an approved Meta template's body
-//     is fixed at Meta — only its {{n}} slots are fillable. So what is editable
-//     is the variables, and the preview shows the exact resolved message. A
-//     free-text send outside a customer's 24-hour window returns ok:true with a
-//     real message id and is then silently dropped, which is the worst possible
-//     failure: it looks like it worked.
+//   * You cannot edit the wording. An approved Meta template's body is fixed at
+//     Meta — only its {{n}} slots are fillable. So what is editable is the
+//     variables, and the preview shows the exact resolved message. A free-text
+//     send outside a customer's 24-hour window returns ok:true with a real
+//     message id and is then silently dropped: it looks like it worked.
 //   * The recipient list is frozen when the broadcast is created, variables and
 //     all. A send runs over 2-3 days; a sale made on day two must not rewrite a
 //     message the owner approved on day one.
@@ -19,37 +17,64 @@
 //     loses nothing — /api/whatsapp/broadcast reads the next pending rows from
 //     the database every time it is called.
 //
-// Owner only, matching the nav and the RLS on both tables.
+// Owner only, matching the nav and the RLS on both tables. Built from
+// components/ui.js.
 
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import BackToMore from '../../components/BackToMore';
 import {
   BROADCAST_TEMPLATES, templateByName, resolveVariables, fillBody,
 } from '../../lib/templates';
+import {
+  Badge, Banner, Button, Card, Choice, EmptyState, Field, List, ListRow, PageHeader,
+  SectionHeader, Segmented, Stat, TextInput,
+} from '../../components/ui';
+import { IconPlus } from '../../components/icons';
 
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const shortDate = (d) =>
-  new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+const phoneText = (p) => (p && p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : p || '');
 
 // India, marketing rate, GST included — the figure that makes the case. Utility
 // is 0.1150, but every broadcast template is marketing by category.
 const PER_MESSAGE = 0.8631 * 1.18;
 
+// Short, owner-facing descriptions. lib/templates.js keeps the longer notes
+// for whoever maintains the approved templates.
+const TEMPLATE_HINT = {
+  festival_gifting: 'An occasion and a fragrance to feature',
+  bottle_finishing: 'Customers whose last bottle is running low',
+  new_arrival: 'A new fragrance on the shelf',
+  enquiry_followup: 'People who asked and didn’t buy',
+};
+
 const AUDIENCES = [
-  { key: 'buyers', label: 'Bought before' },
-  { key: 'never',  label: 'Never bought' },
+  { key: 'buyers', label: 'Buyers' },
+  { key: 'never',  label: 'Non-buyers' },
   { key: 'all',    label: 'Everyone' },
 ];
 
 const QUIET = [
-  { days: 0,  label: 'No limit' },
+  { days: 0,  label: 'Off' },
   { days: 7,  label: '7 days' },
   { days: 30, label: '30 days' },
   { days: 90, label: '90 days' },
 ];
+
+const STATUS = {
+  done: ['success', 'Sent'],
+  sending: ['info', 'Sending'],
+  paused: ['warning', 'Paused'],
+  cancelled: ['neutral', 'Cancelled'],
+  draft: ['neutral', 'Not started'],
+};
+const StatusBadge = ({ status }) => {
+  const [tone, text] = STATUS[status] || STATUS.draft;
+  return <Badge tone={tone}>{text}</Badge>;
+};
 
 export default function MessagesPage() {
   const [isOwner, setIsOwner] = useState(null);
@@ -58,22 +83,21 @@ export default function MessagesPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const [view, setView] = useState('list');   // 'list' | 'new' | broadcast id
+  const [view, setView] = useState('list');   // 'list' | 'new'
   const [openId, setOpenId] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data: auth } = await supabase.auth.getUser();
+    const { data: sess } = await supabase.auth.getSession();
     const { data: staff } = await supabase
-      .from('staff').select('is_owner').eq('id', auth?.user?.id ?? '').maybeSingle();
+      .from('staff').select('is_owner').eq('id', sess?.session?.user?.id ?? '').maybeSingle();
     setIsOwner(!!staff?.is_owner);
 
     const [bRes, aRes] = await Promise.all([
       supabase.from('v_broadcasts').select('*').order('created_at', { ascending: false }),
       supabase.from('v_broadcast_audience').select('*'),
     ]);
-    if (bRes.error) setError(bRes.error.message);
-    if (aRes.error) setError(aRes.error.message);
+    setError(bRes.error || aRes.error ? 'Broadcasts could not be loaded. Check the connection and try again.' : '');
     setBroadcasts(bRes.data || []);
     setAudience(aRes.data || []);
     setLoading(false);
@@ -84,54 +108,42 @@ export default function MessagesPage() {
   const open = useMemo(
     () => broadcasts.find((b) => b.id === openId) || null, [broadcasts, openId]);
 
+  const backToList = () => { setView('list'); setOpenId(null); load(); };
+
   if (isOwner === false) {
     return (
-      <div className="p-6">
-        <h1 className="mb-1 text-[22px] font-semibold tracking-tight">Messages</h1>
-        <p className="text-[14px] text-muted">
-          Broadcasts are the owner&rsquo;s screen. Ask the owner to sign in.
-        </p>
-      </div>
+      <Shell>
+        <PageHeader title="Messages" />
+        <Card padded={false}>
+          <EmptyState title="Only the owner can send broadcasts">Ask the owner to sign in to send messages to customers.</EmptyState>
+        </Card>
+      </Shell>
     );
   }
 
+  const header = view === 'new'
+    ? <PageHeader title="New broadcast" back={() => setView('list')} backLabel="Back to messages" />
+    : open
+      ? <PageHeader
+          title={open.title || templateByName(open.template_name)?.label || 'Broadcast'}
+          subtitle={`Created ${shortDate(open.created_at)}${open.created_by_name ? ` by ${open.created_by_name}` : ''}`}
+          back={backToList} backLabel="Back to messages"
+          actions={<StatusBadge status={open.status} />}
+        />
+      : <PageHeader
+          title="Messages" back={isOwner ? '/more' : undefined} backLabel="Back to More" backPhoneOnly
+          actions={<Button tone="primary" icon={IconPlus} onClick={() => setView('new')}>New broadcast</Button>}
+        />;
+
   return (
-    // The desktop pane clips overflow (app/layout.js), so this screen scrolls
-    // itself like every other one. The phone column already has its padding.
-    <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-      {/* Only on the list: a broadcast and the new-broadcast form have their own way back. */}
-      {view === 'list' && !openId && isOwner && (
-        <div className="mb-4 desk:hidden"><BackToMore show /></div>
-      )}
-      <header className="mb-5 flex items-baseline justify-between gap-3">
-        <h1 className="text-[22px] font-semibold tracking-tight">
-          {view === 'new' ? 'New broadcast' : openId ? 'Broadcast' : 'Messages'}
-        </h1>
-        {view === 'list' && !openId && (
-          <button
-            onClick={() => setView('new')}
-            className="rounded-lg bg-accent px-4 py-2.5 text-[15px] font-semibold text-text transition-colors"
-          >
-            New broadcast
-          </button>
-        )}
-        {(view === 'new' || openId) && (
-          <button
-            onClick={() => { setView('list'); setOpenId(null); load(); }}
-            className="text-[13px] text-muted underline"
-          >
-            Back to all
-          </button>
-        )}
-      </header>
+    <Shell wide={view === 'new'}>
+      {header}
 
       {error && (
-        <div className="mb-4 rounded-lg border-2 border-warn bg-warn/10 px-4 py-3 text-[13px] text-warn">
-          {error}
-        </div>
+        <Banner tone="critical" title="Couldn’t load messages" action={<Button size="sm" onClick={load}>Retry</Button>}>{error}</Banner>
       )}
 
-      {loading && <p className="text-[14px] text-muted">Loading…</p>}
+      {loading && !broadcasts.length && <p role="status" className="py-8 text-center text-body-sm text-fg-muted">Loading…</p>}
 
       {!loading && view === 'new' && (
         <NewBroadcast
@@ -141,13 +153,20 @@ export default function MessagesPage() {
         />
       )}
 
-      {!loading && view === 'list' && openId && open && (
-        <BroadcastDetail row={open} onChanged={load} />
-      )}
+      {view === 'list' && openId && open && <BroadcastDetail row={open} onChanged={load} />}
 
       {!loading && view === 'list' && !openId && (
-        <History rows={broadcasts} onOpen={setOpenId} />
+        <History rows={broadcasts} onOpen={setOpenId} onNew={() => setView('new')} />
       )}
+    </Shell>
+  );
+}
+
+// The desktop pane clips overflow (app/layout.js), so this screen scrolls itself.
+function Shell({ children, wide }) {
+  return (
+    <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
+      <div className={`space-y-5 desk:mx-auto ${wide ? 'desk:max-w-5xl' : 'desk:max-w-3xl'}`}>{children}</div>
     </div>
   );
 }
@@ -156,56 +175,33 @@ export default function MessagesPage() {
 /* History                                                                   */
 /* ========================================================================= */
 
-function History({ rows, onOpen }) {
+function History({ rows, onOpen, onNew }) {
   if (rows.length === 0) {
     return (
-      <p className="text-[14px] text-muted">
-        No broadcasts yet. The first one is the pitch.
-      </p>
+      <Card padded={false}>
+        <EmptyState title="No broadcasts yet" action={<Button tone="primary" icon={IconPlus} onClick={onNew}>New broadcast</Button>}>
+          Send an offer or a reminder to customers who have bought before.
+        </EmptyState>
+      </Card>
     );
   }
 
   return (
-    <div className="rounded-xl border border-line bg-surface">
-      {rows.map((b, i) => {
-        const done = b.sent + b.failed;
-        return (
-          <button
+    <section>
+      <SectionHeader title="History" count={rows.length} />
+      <List>
+        {rows.map((b) => (
+          <ListRow
             key={b.id}
             onClick={() => onOpen(b.id)}
-            className={`flex w-full items-center justify-between gap-4 px-4 py-3.5 text-left transition-colors hover:bg-surface-2 ${
-              i < rows.length - 1 ? 'border-b border-line' : ''
-            }`}
-          >
-            <span className="min-w-0">
-              <span className="block truncate text-[15px] font-medium">
-                {b.title || templateByName(b.template_name)?.label || b.template_name}
-              </span>
-              <span className="block text-[12px] tabular-nums text-muted">
-                {shortDate(b.created_at)} · {b.template_name}
-              </span>
-            </span>
-            <span className="shrink-0 text-right">
-              <span className="block text-[15px] font-medium tabular-nums">
-                {b.sent} / {b.total}
-              </span>
-              <span className="block text-[12px] text-muted">
-                <StatusWord b={b} />
-              </span>
-            </span>
-          </button>
-        );
-      })}
-    </div>
+            title={b.title || templateByName(b.template_name)?.label || 'Broadcast'}
+            subtitle={`${shortDate(b.created_at)} · ${b.sent} of ${b.total} sent`}
+            trailing={<StatusBadge status={b.status} />}
+          />
+        ))}
+      </List>
+    </section>
   );
-}
-
-function StatusWord({ b }) {
-  if (b.status === 'done')      return <span className="text-ok">Sent</span>;
-  if (b.status === 'sending')   return <>Sending · {b.pending} left</>;
-  if (b.status === 'paused')    return <span className="text-warn">Paused · {b.pending} left</span>;
-  if (b.status === 'cancelled') return <>Cancelled</>;
-  return <>Draft</>;
 }
 
 /* ========================================================================= */
@@ -243,17 +239,20 @@ function NewBroadcast({ audience, onCreated, onCancel }) {
   const excluded = audience.length - recipients.length;
   const missingShared = sharedSlots.filter((s) => !(shared[s.key] || '').trim());
   const canCreate = recipients.length > 0 && missingShared.length === 0 && !busy;
+  const cost = Math.round(recipients.length * PER_MESSAGE);
 
-  const preview = recipients.length
-    ? fillBody(template, resolveVariables(template, recipients[0], shared))
-    : fillBody(template, template.slots.map((s) =>
-        s.per === 'broadcast' ? (shared[s.key] || `{{${s.label}}}`) : `{{${s.label}}}`));
+  // Unfilled values show as a visible [Label], never as a gap in the sentence.
+  const sample = recipients[0];
+  const values = sample
+    ? resolveVariables(template, sample, shared).map((v, i) => v || `[${template.slots[i].label}]`)
+    : template.slots.map((s) => (s.per === 'broadcast' && shared[s.key]) || `[${s.label}]`);
+  const preview = fillBody(template, values);
 
   async function create() {
     if (!canCreate) return;
     setBusy(true); setErr('');
     try {
-      const { data: auth } = await supabase.auth.getUser();
+      const { data: sess } = await supabase.auth.getSession();
 
       const { data: b, error: bErr } = await supabase.from('broadcasts').insert({
         template_name: template.name,
@@ -262,7 +261,7 @@ function NewBroadcast({ audience, onCreated, onCancel }) {
         title: title.trim() || template.label,
         settings: shared,
         status: 'draft',
-        created_by: auth?.user?.id ?? null,
+        created_by: sess?.session?.user?.id ?? null,
       }).select('id').single();
       if (bErr) throw bErr;
 
@@ -284,164 +283,104 @@ function NewBroadcast({ audience, onCreated, onCancel }) {
 
       onCreated(b.id);
     } catch (e) {
-      setErr(e.message || 'Could not create the broadcast.');
+      setErr(/fetch|network/i.test(e.message || '') ? 'No internet connection — nothing was created. Try again.' : `Not created (${e.message}). Try again.`);
       setBusy(false);
     }
   }
 
+  const summary = (
+    <div className="flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <p className="font-display text-title font-semibold tabular-nums">
+          {recipients.length} recipient{recipients.length === 1 ? '' : 's'}
+        </p>
+        <p className="truncate text-small text-fg-muted tabular-nums">
+          About {rupees(cost)} to send{excluded > 0 ? ` · ${excluded} filtered out` : ''}
+        </p>
+      </div>
+      <Button tone="primary" disabled={!canCreate} onClick={create}>
+        {busy ? 'Creating…' : 'Create broadcast'}
+      </Button>
+    </div>
+  );
+
   return (
-    <div className="space-y-5 desk:grid desk:grid-cols-[1fr_360px] desk:gap-6 desk:space-y-0">
+    <div className="space-y-5 desk:grid desk:grid-cols-[minmax(0,1fr)_380px] desk:items-start desk:gap-6 desk:space-y-0">
       <div className="space-y-5">
+        <Card className="space-y-5">
+          <Field label="Message" help="The wording is approved by WhatsApp and can’t be changed. Only the details below can.">
+            {() => (
+              <div className="grid gap-2 desk:grid-cols-2">
+                {BROADCAST_TEMPLATES.map((t) => (
+                  <Choice key={t.name} selected={t.name === templateName}
+                    onClick={() => { setTemplateName(t.name); setShared({}); if (t.requiresPurchase && who === 'never') setWho('buyers'); }}
+                    description={TEMPLATE_HINT[t.name]}>
+                    {t.label}
+                  </Choice>
+                ))}
+              </div>
+            )}
+          </Field>
 
-        <section>
-          <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Template</p>
-          <div className="grid gap-2 md:grid-cols-2">
-            {BROADCAST_TEMPLATES.map((t) => (
-              <button
-                key={t.name}
-                onClick={() => { setTemplateName(t.name); setShared({}); }}
-                className={`rounded-lg border px-4 py-3.5 text-left transition-colors ${
-                  t.name === templateName
-                    ? 'border-accent bg-accent-tint'
-                    : 'border-line bg-surface hover:bg-surface-2'
-                }`}
-              >
-                <span className="block text-[15px] font-semibold">{t.label}</span>
-                <span className="mt-0.5 block text-[12px] text-muted">{t.blurb}</span>
-              </button>
-            ))}
-          </div>
-          <p className="mt-2 text-[13px] text-muted">
-            Wording is fixed by Meta&rsquo;s approval and cannot be edited here. Only the
-            values below change.
-          </p>
-        </section>
+          {sharedSlots.map((s) => (
+            <Field key={s.key} label={s.label}>
+              {(p) => (
+                <TextInput {...p} value={shared[s.key] || ''} placeholder={s.placeholder ? `e.g. ${s.placeholder}` : ''}
+                  onChange={(e) => setShared({ ...shared, [s.key]: e.target.value })} />
+              )}
+            </Field>
+          ))}
+        </Card>
 
-        {sharedSlots.length > 0 && (
-          <section>
-            <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
-              Fill in
-            </p>
-            <div className="space-y-2">
-              {sharedSlots.map((s) => (
-                <label key={s.key} className="block">
-                  <span className="mb-1 block text-[13px] text-muted">{s.label}</span>
-                  <input
-                    value={shared[s.key] || ''}
-                    onChange={(e) => setShared({ ...shared, [s.key]: e.target.value })}
-                    placeholder={s.placeholder || ''}
-                    className="w-full rounded-lg border border-line bg-surface px-4 py-3.5 text-base outline-none focus:border-accent"
-                  />
-                </label>
-              ))}
-            </div>
-          </section>
-        )}
+        <Card className="space-y-5">
+          <Field label="Send to" help={template.requiresPurchase ? 'This message names what they bought, so it only goes to buyers.' : undefined}>
+            {() => (
+              <Segmented label="Send to" className="w-full" value={who} onChange={setWho}
+                options={AUDIENCES.filter((a) => !(template.requiresPurchase && a.key === 'never')).map((a) => [a.key, a.label])} />
+            )}
+          </Field>
 
-        <section>
-          <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Send to</p>
-          <div className="mb-2 grid grid-cols-3 gap-2">
-            {AUDIENCES.map((a) => (
-              <button
-                key={a.key}
-                onClick={() => setWho(a.key)}
-                disabled={template.requiresPurchase && a.key === 'never'}
-                className={`rounded-lg border py-3 text-[14px] transition-colors disabled:opacity-40 ${
-                  who === a.key
-                    ? 'border-accent bg-accent font-semibold text-text'
-                    : 'border-line bg-surface font-medium text-text hover:bg-surface-2'
-                }`}
-              >
-                {a.label}
-              </button>
-            ))}
-          </div>
-          {template.requiresPurchase && (
-            <p className="mb-2 text-[13px] text-muted">
-              This template names what they bought, so it can only go to buyers.
-            </p>
-          )}
+          <Field label="Skip people messaged in the last" help="Stops the same customer getting two broadcasts close together.">
+            {() => (
+              <Segmented label="Skip people messaged in the last" className="w-full" value={quiet} onChange={setQuiet}
+                options={QUIET.map((q) => [q.days, q.label])} />
+            )}
+          </Field>
 
-          <p className="mb-2 mt-4 text-[11px] uppercase tracking-[0.14em] text-muted">
-            Skip anyone messaged within
-          </p>
-          <div className="grid grid-cols-4 gap-2">
-            {QUIET.map((q) => (
-              <button
-                key={q.days}
-                onClick={() => setQuiet(q.days)}
-                className={`rounded-lg border py-3 text-[14px] tabular-nums transition-colors ${
-                  quiet === q.days
-                    ? 'border-accent bg-accent font-semibold text-text'
-                    : 'border-line bg-surface font-medium text-text hover:bg-surface-2'
-                }`}
-              >
-                {q.label}
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section>
-          <label className="block">
-            <span className="mb-1 block text-[13px] text-muted">Name it (optional)</span>
-            <input
-              value={title} onChange={(e) => setTitle(e.target.value)}
-              placeholder={template.label}
-              className="w-full rounded-lg border border-line bg-surface px-4 py-3.5 text-base outline-none focus:border-accent"
-            />
-          </label>
-        </section>
+          <Field label="Name" optional help="Only you see this, in the history.">
+            {(p) => <TextInput {...p} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={template.label} />}
+          </Field>
+        </Card>
       </div>
 
-      {/* ---- the count, the preview, the commit ---- */}
-      <div className="space-y-4">
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <p className="text-[11px] uppercase tracking-[0.14em] text-muted">Recipients</p>
-          <p className="text-[44px] font-semibold leading-none tabular-nums">
-            {recipients.length}
+      <div className="space-y-4 desk:sticky desk:top-0">
+        <Card>
+          <p className="mb-2 text-small font-medium text-fg-secondary">
+            Preview{sample ? ` · as ${sample.name ? sample.name.split(' ')[0] : phoneText(sample.phone)} sees it` : ''}
           </p>
-          <p className="mt-2 text-[13px] tabular-nums text-muted">
-            About {rupees(Math.round(recipients.length * PER_MESSAGE))} to send
-            {excluded > 0 && <> · {excluded} filtered out</>}
-          </p>
-        </div>
+          <p className="whitespace-pre-wrap rounded-control bg-subtle p-3 text-body-sm leading-relaxed">{preview}</p>
+          {missingShared.length > 0 && (
+            <p className="mt-2 text-small text-fg-muted">
+              Fill in {missingShared.map((s) => s.label.toLowerCase()).join(' and ')} to complete the message.
+            </p>
+          )}
+        </Card>
 
-        <div className="rounded-xl border border-line bg-surface p-4">
-          <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
-            {recipients.length
-              ? `Exactly what ${recipients[0].name || recipients[0].phone} receives`
-              : 'Preview'}
-          </p>
-          <p className="whitespace-pre-wrap rounded-lg bg-paper p-3 text-[14px] leading-relaxed">
-            {preview}
-          </p>
-        </div>
+        {err && <Banner tone="critical" title="Not created">{err}</Banner>}
 
-        {missingShared.length > 0 && (
-          <p className="text-[13px] text-muted">
-            Fill in {missingShared.map((s) => s.label.toLowerCase()).join(' and ')} first.
-          </p>
+        {recipients.length === 0 && (
+          <Banner tone="warning" title="Nobody matches">Change who it goes to, or shorten the skip period.</Banner>
         )}
 
-        {err && (
-          <div className="rounded-lg border-2 border-warn bg-warn/10 px-4 py-3 text-[13px] text-warn">
-            {err}
-          </div>
-        )}
+        <Card className="hidden desk:block">
+          {summary}
+          <Button tone="quiet" block className="mt-2" onClick={onCancel}>Cancel</Button>
+        </Card>
+      </div>
 
-        <button
-          onClick={create}
-          disabled={!canCreate}
-          className="w-full rounded-lg bg-ok py-4 text-[16px] font-semibold tabular-nums text-white transition-colors disabled:bg-surface-2 disabled:text-muted"
-        >
-          {busy ? 'Building the list…'
-            : recipients.length === 0 ? 'Nobody matches these filters'
-            : `Create · ${recipients.length} recipient${recipients.length === 1 ? '' : 's'}`}
-        </button>
-        <button onClick={onCancel} className="w-full text-[13px] text-muted underline">
-          Cancel
-        </button>
+      {/* Phone: the number that justifies the send stays in view with its button. */}
+      <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] z-10 -mx-4 border-t border-border bg-card px-4 py-3 desk:hidden">
+        {summary}
       </div>
     </div>
   );
@@ -456,10 +395,11 @@ function BroadcastDetail({ row, onChanged }) {
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
   const [failed, setFailed] = useState([]);
+  const [confirmCancel, setConfirmCancel] = useState(false);
 
-  const template = templateByName(row.template_name);
   const done = row.sent + row.failed;
   const pct = row.total ? Math.round((done / row.total) * 100) : 0;
+  const cancelled = row.status === 'cancelled';
 
   const loadFailed = useCallback(async () => {
     const { data } = await supabase
@@ -481,7 +421,7 @@ function BroadcastDetail({ row, onChanged }) {
       while (more) {
         const { data: s } = await supabase.auth.getSession();
         const token = s?.session?.access_token;
-        if (!token) throw new Error('Session expired. Sign in again.');
+        if (!token) throw new Error('Your session expired. Sign in again.');
 
         const res = await fetch('/api/whatsapp/broadcast', {
           method: 'POST',
@@ -489,14 +429,11 @@ function BroadcastDetail({ row, onChanged }) {
           body: JSON.stringify({ broadcast_id: row.id }),
         });
         const out = await res.json();
-        if (!res.ok) throw new Error(out.error || 'Send failed.');
+        if (!res.ok) throw new Error(out.error || 'Sending failed.');
 
         if (out.capped)  { setNote(out.message); break; }
         if (out.aborted) {
-          throw new Error(
-            `Stopped after repeated failures — ${out.aborted}. `
-            + 'Nobody else was messaged; fix it and resume.'
-          );
+          throw new Error(`Stopped after repeated failures — ${out.aborted}. Nobody else was messaged; fix it and resume.`);
         }
         setNote(`Sent ${out.progress?.sent ?? out.sent} of ${row.total}…`);
         more = out.more;
@@ -513,6 +450,7 @@ function BroadcastDetail({ row, onChanged }) {
 
   async function setStatus(status) {
     await supabase.from('broadcasts').update({ status }).eq('id', row.id);
+    setConfirmCancel(false);
     await onChanged();
   }
 
@@ -526,106 +464,69 @@ function BroadcastDetail({ row, onChanged }) {
   }
 
   return (
-    <div className="space-y-5 desk:max-w-2xl">
-      <div className="rounded-xl border border-line bg-surface p-4">
-        <p className="text-[15px] font-semibold">{row.title || template?.label || row.template_name}</p>
-        <p className="mb-4 text-[12px] tabular-nums text-muted">
-          {row.template_name} · created {shortDate(row.created_at)}
-          {row.created_by_name ? ` by ${row.created_by_name}` : ''}
+    <div className="space-y-5">
+      <Card className="space-y-4">
+        <div className="grid grid-cols-3 gap-4">
+          <Stat label="Sent" value={`${row.sent} of ${row.total}`} />
+          <Stat label={cancelled ? 'Not sent' : 'Waiting'} value={row.pending} />
+          <Stat label="Failed" value={row.failed} />
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-subtle" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="h-full rounded-full bg-success-fg transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+        <p className="text-small text-fg-muted tabular-nums">
+          Today {row.sent_24h} of {row.daily_cap} daily limit used
         </p>
+      </Card>
 
-        <div className="mb-1 flex items-baseline justify-between">
-          <span className="text-[30px] font-semibold tabular-nums">{row.sent}</span>
-          <span className="text-[13px] tabular-nums text-muted">of {row.total} sent</span>
-        </div>
-        <div className="h-2 overflow-hidden rounded-full bg-surface-2">
-          <div className="h-full bg-ok transition-colors" style={{ width: `${pct}%` }} />
-        </div>
-
-        <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-[13px] tabular-nums text-muted">
-          <span>{row.pending} waiting</span>
-          {row.failed > 0 && <span className="text-warn">{row.failed} failed</span>}
-          <span>{row.sent_24h} in the last 24h of {row.daily_cap}</span>
-        </div>
-      </div>
-
-      {note && (
-        <div className="rounded-lg border border-line bg-surface px-4 py-3 text-[13px] tabular-nums text-muted">
-          {note}
-        </div>
+      {note && <Banner tone="info" title={note} />}
+      {err && <Banner tone="critical" title="Sending stopped">{err}</Banner>}
+      {cancelled && row.pending > 0 && (
+        <Banner tone="warning" title="Broadcast cancelled">{row.pending} customer{row.pending === 1 ? '' : 's'} on the list won’t be messaged.</Banner>
+      )}
+      {row.pending === 0 && row.failed === 0 && !cancelled && (
+        <Banner tone="success" title="Everyone on this list has been messaged" />
       )}
 
-      {err && (
-        <div className="rounded-lg border-2 border-warn bg-warn/10 px-4 py-3 text-[13px] text-warn">
-          {err}
+      {row.pending > 0 && !cancelled && (
+        <div className="space-y-2">
+          <Button tone="primary" size="lg" block disabled={running} onClick={run}>
+            {running ? `Sending… ${row.sent} of ${row.total}`
+              : row.sent > 0 ? `Resume · ${row.pending} left`
+              : `Start sending · ${row.pending} message${row.pending === 1 ? '' : 's'}`}
+          </Button>
+          {running && <p className="text-center text-small text-fg-muted">You can close this page. Sending picks up where it stopped.</p>}
         </div>
       )}
 
-      {row.pending > 0 && row.status !== 'cancelled' && (
-        <button
-          onClick={run}
-          disabled={running}
-          className="w-full rounded-lg bg-ok py-4 text-[16px] font-semibold tabular-nums text-white transition-colors disabled:bg-surface-2 disabled:text-muted"
-        >
-          {running ? `Sending… ${row.sent} of ${row.total}`
-            : row.sent > 0 ? `Resume · ${row.pending} left`
-            : `Start sending · ${row.pending} message${row.pending === 1 ? '' : 's'}`}
-        </button>
-      )}
+      {(row.status === 'sending' && !running) || row.failed > 0 || (row.pending > 0 && !cancelled) ? (
+        <div className="flex flex-wrap gap-2">
+          {row.status === 'sending' && !running && <Button tone="secondary" onClick={() => setStatus('paused')}>Pause</Button>}
+          {row.failed > 0 && <Button tone="secondary" onClick={retryFailed}>Retry {row.failed} failed</Button>}
+          {row.pending > 0 && !cancelled && !confirmCancel && (
+            <Button tone="destructive-soft" onClick={() => setConfirmCancel(true)}>Cancel broadcast</Button>
+          )}
+        </div>
+      ) : null}
 
-      {running && (
-        <p className="text-center text-[13px] text-muted">
-          Closing this page is safe — it resumes from where it stopped.
-        </p>
+      {confirmCancel && (
+        <Card className="space-y-3">
+          <p className="text-body-sm">Stop this broadcast? The {row.pending} customer{row.pending === 1 ? '' : 's'} still waiting won’t be messaged. This can’t be undone.</p>
+          <div className="flex justify-end gap-2">
+            <Button tone="secondary" onClick={() => setConfirmCancel(false)}>Keep sending</Button>
+            <Button tone="destructive" onClick={() => setStatus('cancelled')}>Cancel broadcast</Button>
+          </div>
+        </Card>
       )}
-
-      {row.pending === 0 && row.failed === 0 && (
-        <p className="text-[14px] text-ok">Everyone on this list has been messaged.</p>
-      )}
-
-      <div className="flex flex-wrap gap-2">
-        {row.status === 'sending' && !running && (
-          <button
-            onClick={() => setStatus('paused')}
-            className="rounded-lg border border-line bg-surface px-4 py-3 text-[14px] font-medium transition-colors hover:bg-surface-2"
-          >
-            Pause
-          </button>
-        )}
-        {row.failed > 0 && (
-          <button
-            onClick={retryFailed}
-            className="rounded-lg border border-line bg-surface px-4 py-3 text-[14px] font-medium transition-colors hover:bg-surface-2"
-          >
-            Retry {row.failed} failed
-          </button>
-        )}
-        {row.pending > 0 && row.status !== 'cancelled' && (
-          <button
-            onClick={() => setStatus('cancelled')}
-            className="rounded-lg border border-warn/40 bg-warn/[0.06] px-4 py-3 text-[14px] font-semibold text-warn transition-colors hover:bg-warn/10"
-          >
-            Cancel the rest
-          </button>
-        )}
-      </div>
 
       {failed.length > 0 && (
         <section>
-          <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
-            Did not send
-          </p>
-          <div className="rounded-xl border border-line bg-surface">
-            {failed.map((f, i) => (
-              <div
-                key={f.id}
-                className={`px-4 py-3 ${i < failed.length - 1 ? 'border-b border-line' : ''}`}
-              >
-                <p className="text-[14px] font-medium tabular-nums">{f.phone}</p>
-                <p className="text-[12px] text-warn">{f.error}</p>
-              </div>
+          <SectionHeader title="Didn’t send" count={failed.length} />
+          <List>
+            {failed.map((f) => (
+              <ListRow key={f.id} title={phoneText(f.phone)} subtitle={f.error} />
             ))}
-          </div>
+          </List>
         </section>
       )}
     </div>
