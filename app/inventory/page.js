@@ -19,14 +19,19 @@
 // Stock movements are append-only, so nothing here saves on a single tap:
 // an amount is chosen first, then committed with a button that names it.
 //
-// Two layouts. Under 1120px: a list of names and stock levels, with the detail
-// arriving as a bottom sheet. At or above it: the mockup's table, plus a side
-// panel that stays open while you work down the list.
+// Two layouts. Under 1120px: a list, with details in a bottom sheet. At or
+// above it: a table plus a side panel that stays open while you work down the
+// list. Built from components/ui.js.
 
 'use client';
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import {
+  Badge, Banner, Button, Card, Choice, EmptyState, Field, IconButton, List, ListRow, PageHeader,
+  SectionHeader, Segmented, Select, Sheet, TextInput,
+} from '../../components/ui';
+import { IconClose, IconPlus, IconSearch } from '../../components/icons';
 
 const PRESETS = [250, 500, 1000];        // placeholder — needs real container sizes
 const LOSS_REASONS = ['broken', 'spilled', 'spoiled', 'other'];
@@ -49,13 +54,13 @@ const shortDate = (d) =>
 // Bottles are counted, alcohol is measured. "approx" belongs only on the one
 // that is an estimate.
 const supplyQty = (s) =>
-  s.missing_restock ? 'needs correcting'
+  s.missing_restock ? 'Needs correcting'
     : s.unit === 'pcs' ? `${count(s.qty)} left`
     : `${ml(s.qty)} approx`;
 const supplyAmount = (n, unit) =>
   unit === 'pcs' ? `${count(n)} bottle${n === 1 ? '' : 's'}` : ml(n);
 
-const stockText = (r) => r.missing_restock ? 'needs correcting' : `${ml(r.oil_ml)} approx`;
+const stockText = (r) => r.missing_restock ? 'Needs correcting' : `${ml(r.oil_ml)} approx`;
 
 // Staff see this with stock in their hands: say what happened, and that the
 // thing they meant to record is not recorded.
@@ -67,17 +72,9 @@ function plainError(e) {
   return `Not saved (${msg || 'unknown error'}). Try again.`;
 }
 
-const label = 'mb-2 block text-[11px] font-medium uppercase tracking-[0.14em] text-muted';
-const input =
-  'w-full rounded-lg border border-line bg-surface px-4 py-3 text-base outline-none transition-colors focus:border-accent';
-const secondary =
-  'rounded-lg border border-line bg-surface text-[15px] font-medium text-text transition-colors hover:bg-surface-2';
-const primary =
-  'rounded-lg bg-accent text-[16px] font-semibold text-text transition-colors disabled:bg-surface-2 disabled:text-muted';
-const toggle = (on) =>
-  `rounded-lg border text-[15px] tabular-nums transition-colors ${
-    on ? 'border-text bg-text font-semibold text-paper' : 'border-line bg-surface font-medium text-text hover:bg-surface-2'
-  }`;
+// Low is said in words as well as colour: colour alone is invisible to some
+// people and ambiguous to everyone else.
+const LowBadge = () => <Badge tone="critical">Low</Badge>;
 
 export default function InventoryPage() {
   const [rows, setRows] = useState([]);
@@ -145,7 +142,7 @@ export default function InventoryPage() {
     setLoadError('');
 
     setPartialError(actRes.error || frsRes.error || soldRes.error
-      ? 'Some details did not load (prices, sales counts or recent changes). Stock levels are current.'
+      ? 'Prices, sales counts or recent changes didn’t load. Stock levels are current.'
       : '');
 
     setActivity(actRes.data || []);
@@ -242,206 +239,182 @@ export default function InventoryPage() {
 
   if (mode === 'add') {
     return (
-      <div className="desk:mx-auto desk:h-screen desk:max-w-2xl desk:overflow-y-auto desk:p-6">
-        <AddFragrance onDone={() => { setMode(null); load(); }} onGoTo={goTo} />
+      <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
+        <div className="desk:mx-auto desk:max-w-2xl">
+          <AddFragrance onDone={() => { setMode(null); load(); }} onGoTo={goTo} />
+        </div>
       </div>
     );
   }
   if (mode === 'loss') {
     return (
-      <div className="desk:mx-auto desk:h-screen desk:max-w-2xl desk:overflow-y-auto desk:p-6">
-        <ReportLoss
-          rows={rows}
-          onCancel={() => setMode(null)}
-          onDone={(msg) => { setMode(null); setNotice(msg); load(); }}
-        />
+      <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
+        <div className="desk:mx-auto desk:max-w-2xl">
+          <ReportLoss
+            rows={rows}
+            onCancel={() => setMode(null)}
+            onDone={(msg) => { setMode(null); setNotice(msg); load(); }}
+          />
+        </div>
       </div>
     );
   }
 
-  const SEGMENTS = [
-    ['low', `Low stock · ${lowRows.length + lowSupplies.length}`],
-    ['all', `All · ${rows.length}`],
-    ...(suppliesReady ? [['supplies', `Supplies · ${supplies.length}`]] : []),
-  ];
-
-  const segmented = SEGMENTS.map(([k, text]) => (
-    <button
-      key={k} onClick={() => changeView(k)} aria-pressed={view === k}
-      className={`min-h-11 rounded-md px-2 text-[14px] transition-colors desk:px-6 ${
-        view === k
-          ? 'border border-line bg-surface font-semibold'
-          : 'font-medium text-muted hover:text-text'
-      }`}
-    >
-      {text}
-    </button>
-  ));
-
-  const searchInput = (
-    <input
-      value={query} onChange={(e) => setQuery(e.target.value)}
-      aria-label="Search all fragrances"
-      placeholder="Search all fragrances"
-      className={`${input} py-3.5`}
+  const segments = (
+    <Segmented
+      label="Show" value={view} onChange={changeView} className="w-full desk:w-auto"
+      options={[
+        ['low', `Low stock · ${lowRows.length + lowSupplies.length}`],
+        ['all', `All · ${rows.length}`],
+        ...(suppliesReady ? [['supplies', `Supplies · ${supplies.length}`]] : []),
+      ]}
     />
   );
 
-  const activityList = activity.slice(0, 6).map((a) => (
-    <div key={a.id} className="flex justify-between gap-3 py-1.5 text-[13px]">
-      <span>
-        {a.fragrance_name}{' '}
-        <span className={`font-medium tabular-nums ${a.delta_ml < 0 ? 'text-warn' : 'text-ok'}`}>
-          {a.delta_ml > 0 ? '+' : ''}{ml(a.delta_ml)}
-        </span>
-        {a.note && <span className="text-muted"> {a.note}</span>}
-      </span>
-      <span className="shrink-0 text-muted">
-        {a.staff_name} · {shortDate(a.created_at)}
-      </span>
-    </div>
-  ));
+  const searchInput = (
+    <TextInput
+      prefix={<IconSearch size={18} />} value={query} onChange={(e) => setQuery(e.target.value)}
+      aria-label="Search all fragrances" placeholder="Search all fragrances"
+    />
+  );
 
-  const supplyActivityList = supplyActivity.slice(0, 6).map((a) => (
-    <div key={a.id} className="flex justify-between gap-3 py-1.5 text-[13px]">
-      <span>
-        {a.supply_name}{' '}
-        <span className={`font-medium tabular-nums ${a.delta < 0 ? 'text-warn' : 'text-ok'}`}>
-          {a.delta > 0 ? '+' : ''}{supplyAmount(a.delta, a.unit)}
-        </span>
-        {a.note && <span className="text-muted"> {a.note}</span>}
-      </span>
-      <span className="shrink-0 text-muted">
-        {a.staff_name} · {shortDate(a.created_at)}
-      </span>
-    </div>
-  ));
+  const movementList = (list, nameOf, deltaOf, amountOf) => (
+    <Card padded={false}>
+      <ul className="divide-y divide-border">
+        {list.slice(0, 6).map((a) => (
+          <li key={a.id} className="flex items-baseline justify-between gap-3 px-4 py-2.5 text-body-sm">
+            <span className="min-w-0">
+              {nameOf(a)}{' '}
+              <span className={`font-medium tabular-nums ${deltaOf(a) < 0 ? 'text-critical-fg' : 'text-success-fg'}`}>
+                {deltaOf(a) > 0 ? '+' : ''}{amountOf(a)}
+              </span>
+              {a.note && <span className="text-fg-muted"> · {a.note}</span>}
+            </span>
+            <span className="shrink-0 text-small text-fg-muted tabular-nums">{a.staff_name} · {shortDate(a.created_at)}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
 
-  // Low is said in words as well as red: colour alone is invisible to some
-  // people and ambiguous to everyone else.
-  const lowTag = <span className="font-medium text-warn"> · running low</span>;
+  const activityList = activity.length > 0 && (
+    <section>
+      <SectionHeader title="Recent stock changes" />
+      {movementList(activity, (a) => a.fragrance_name, (a) => a.delta_ml, (a) => ml(a.delta_ml))}
+    </section>
+  );
 
-  // Compact list used on the phone, and in the Low stock view on both.
+  const supplyActivityList = supplyActivity.length > 0 && (
+    <section>
+      <SectionHeader title="Recent supply changes" />
+      {movementList(supplyActivity, (a) => a.supply_name, (a) => a.delta, (a) => supplyAmount(a.delta, a.unit))}
+    </section>
+  );
+
+  const stockCell = (text, low) => (
+    <span className={`text-body-sm tabular-nums ${low ? 'font-medium text-critical-fg' : 'text-fg-secondary'}`}>{text}</span>
+  );
+
+  // Phone rows.
   const supplyList = (list) => (
-    <div className="rounded-xl border border-line bg-surface">
-      {list.map((s, i) => (
-        <button
-          key={s.id} onClick={() => pickSupply(s)}
-          className={`flex min-h-12 w-full items-center justify-between gap-3 p-3.5 text-left transition-colors hover:bg-surface-2 ${
-            i < list.length - 1 ? 'border-b border-line' : ''
-          }`}
-        >
-          <span className="text-[15px] font-medium">
-            {s.name}{isLowSupply(s) && <span className="block text-[13px]">{lowTag}</span>}
-          </span>
-          <span className={`shrink-0 text-[14px] font-medium tabular-nums ${
-            isLowSupply(s) ? 'text-warn' : 'text-muted'
-          }`}>
-            {supplyQty(s)}
-          </span>
-        </button>
+    <List>
+      {list.map((s) => (
+        <ListRow
+          key={s.id} onClick={() => pickSupply(s)} title={s.name}
+          trailing={<>{stockCell(supplyQty(s), isLowSupply(s))}{isLowSupply(s) && <LowBadge />}</>}
+        />
       ))}
-    </div>
+    </List>
   );
 
   // The measuring window grows with history until it reaches 30 days, so the
   // column heading has to say what it actually covers rather than claim 30.
   const windowDays = Math.round(Number(supplies[0]?.window_days) || 30);
 
-  const th = 'border-b border-line bg-paper px-3.5 py-2.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted whitespace-nowrap';
-  const td = 'px-3.5 py-3 text-[15px] tabular-nums whitespace-nowrap';
+  const th = 'px-4 py-2.5 text-small font-medium text-fg-secondary whitespace-nowrap';
+  const td = 'px-4 py-3 text-body-sm tabular-nums whitespace-nowrap';
   // With a panel open on a narrower desktop, the columns the panel repeats go.
-  const extra = panelOpen ? 'hidden min-[1320px]:table-cell' : '';
+  const extra = panelOpen ? 'hidden min-[1400px]:table-cell' : '';
 
   const rowButton = (text, onClick, selected) => (
     <button
-      onClick={(e) => { e.stopPropagation(); onClick(); }} aria-expanded={selected}
-      className="text-left font-medium underline-offset-4 outline-none focus-visible:underline"
+      type="button" onClick={(e) => { e.stopPropagation(); onClick(); }} aria-expanded={selected}
+      className="text-left font-medium text-fg underline-offset-4 outline-none focus-visible:underline"
     >
       {text}
     </button>
   );
 
+  const rowCls = (selected) =>
+    `cursor-pointer transition-colors ${selected ? 'bg-subtle' : 'hover:bg-subtle'}`;
+
   const supplyTable = (list) => (
-    <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+    <Card padded={false} className="overflow-x-auto">
       <table className="w-full border-collapse">
         <thead>
-          <tr>
+          <tr className="border-b border-border bg-subtle/60">
             <th className={`${th} text-left`}>Item</th>
             <th className={`${th} text-right`}>Stock</th>
             <th className={`${th} text-right ${extra}`}>Used · {windowDays} days</th>
             <th className={`${th} text-right`}>Restocked</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody className="divide-y divide-border">
           {list.map((s) => (
-            <tr
-              key={s.id} onClick={() => pickSupply(s)}
-              className={`cursor-pointer border-b border-line last:border-b-0 ${
-                openSupply?.id === s.id ? 'bg-accent-tint' : 'hover:bg-surface-2'
-              }`}
-            >
-              <td className="px-3.5 py-3 text-[15px]">
-                {rowButton(s.name, () => pickSupply(s), openSupply?.id === s.id)}
-                {isLowSupply(s) && <span className="block text-[13px]">{lowTag}</span>}
+            <tr key={s.id} onClick={() => pickSupply(s)} className={rowCls(openSupply?.id === s.id)}>
+              <td className="px-4 py-3 text-body-sm">
+                <span className="flex items-center gap-2">
+                  {rowButton(s.name, () => pickSupply(s), openSupply?.id === s.id)}
+                  {isLowSupply(s) && <LowBadge />}
+                </span>
               </td>
-              <td className={`${td} text-right ${isLowSupply(s) ? 'font-medium text-warn' : 'text-muted'}`}>
-                {supplyQty(s)}
-              </td>
-              <td className={`${td} text-right text-muted ${extra}`}>
-                {supplyAmount(s.used_window || 0, s.unit)}
-              </td>
-              <td className={`${td} text-right text-muted`}>
-                {lastSupplyRestock[s.id] ? shortDate(lastSupplyRestock[s.id]) : 'never'}
+              <td className={`${td} text-right`}>{stockCell(supplyQty(s), isLowSupply(s))}</td>
+              <td className={`${td} text-right text-fg-muted ${extra}`}>{supplyAmount(s.used_window || 0, s.unit)}</td>
+              <td className={`${td} text-right text-fg-muted`}>
+                {lastSupplyRestock[s.id] ? shortDate(lastSupplyRestock[s.id]) : 'Never'}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
+    </Card>
+  );
+
+  const banners = (partialError || notice) && (
+    <div className="space-y-2">
+      {partialError && <Banner tone="warning" title="Some details didn’t load">{partialError}</Banner>}
+      {notice && <Banner tone="success" title={notice} />}
     </div>
   );
 
-  const banners = (
-    <>
-      {partialError && (
-        <p className="rounded-lg border border-warn/40 bg-warn/[0.06] px-4 py-3 text-[14px] text-warn">{partialError}</p>
-      )}
-      {notice && (
-        <p role="status" className="rounded-lg border border-ok/30 bg-ok/10 px-4 py-3 text-[14px] font-medium text-ok">
-          {notice}
-        </p>
-      )}
-    </>
-  );
-
-  // Loading and failure are their own states: "No fragrance is running low" is
-  // only ever said after stock has actually loaded.
+  // Loading and failure are their own states: "Nothing is running low" is only
+  // ever said after stock has actually loaded.
   const notReady = status === 'loading' ? (
-    <p className="rounded-xl border border-line bg-surface p-6 text-center text-[15px] text-muted" role="status">
-      Checking stock…
-    </p>
+    <Card><p role="status" className="py-6 text-center text-body-sm text-fg-muted">Checking stock…</p></Card>
   ) : status === 'failed' ? (
-    <div className="rounded-xl border-2 border-warn bg-warn/10 p-4" role="alert">
-      <p className="text-[15px] font-semibold text-warn">Couldn’t load stock</p>
-      <p className="mt-1 text-[13px] text-text">{loadError}</p>
-      <button onClick={retry} className={`mt-3 h-12 w-full ${secondary}`}>Retry</button>
-    </div>
+    <Banner tone="critical" title="Couldn’t load stock" action={<Button size="sm" onClick={retry}>Retry</Button>}>
+      {loadError}
+    </Banner>
   ) : null;
 
-  const emptyMessage = q
-    ? `No fragrance matches “${query.trim()}”.`
-    : view === 'low' ? 'No fragrance is running low.' : 'No fragrances yet.';
+  const empty = (
+    <Card padded={false}>
+      {q
+        ? <EmptyState title={`No fragrance matches “${query.trim()}”`}>Check the spelling, or add it as a new fragrance.</EmptyState>
+        : view === 'low'
+          ? <EmptyState title="Nothing is running low">Every fragrance has enough oil for the next few weeks.</EmptyState>
+          : <EmptyState title="No fragrances yet" />}
+    </Card>
+  );
 
   const lossButton = (
-    <button onClick={() => { setNotice(''); setMode('loss'); }} className={`h-12 px-5 ${secondary}`}>
-      Report a loss
-    </button>
+    <Button onClick={() => { setNotice(''); setMode('loss'); }}>Report a loss</Button>
   );
 
   const addButton = canManage && (
-    <button onClick={() => { setNotice(''); setMode('add'); }} className={`h-12 shrink-0 px-4 ${secondary}`}>
-      Add fragrance
-    </button>
+    <Button tone="primary" icon={IconPlus} onClick={() => { setNotice(''); setMode('add'); }}>
+      Add<span className="hidden desk:inline">&nbsp;fragrance</span>
+    </Button>
   );
 
   // Owner-only, and only in All: bringing one back is rare, and it must never
@@ -450,67 +423,58 @@ export default function InventoryPage() {
     <InactiveList list={inactive} onChanged={load} />
   );
 
+  const stockPanel = (variant) => openRow && (
+    <StockSheet
+      row={openRow} variant={variant} meta={meta[openRow.id]} low={isLow(openRow)}
+      sold={sold[openRow.id] || 0} lastRestock={lastRestock[openRow.id]}
+      canManage={canManage}
+      onClose={() => setSheet(null)} onChanged={load}
+      onDeactivated={(name) => { setSheet(null); setNotice(`${name} deactivated.`); load(); }}
+    />
+  );
+  const supplyPanel = (variant) => openSupply && (
+    <SupplySheet
+      row={openSupply} variant={variant} low={isLowSupply(openSupply)}
+      lastRestock={lastSupplyRestock[openSupply.id]}
+      onClose={() => setSupplyOpen(null)} onChanged={load}
+    />
+  );
+
   // =========================================================================
   return (
     <>
       {/* ================= phone: list =================================== */}
-      <div className="space-y-4 desk:hidden">
-        <header className="flex items-center justify-between gap-3">
-          <h1 className="text-[22px] font-semibold tracking-tight">Inventory</h1>
-          {addButton}
-        </header>
+      <div className="space-y-5 desk:hidden">
+        <PageHeader title="Inventory" actions={addButton} />
 
         {banners}
-
-        <div
-          className="grid gap-1 rounded-lg bg-surface-2 p-1"
-          style={{ gridTemplateColumns: `repeat(${SEGMENTS.length}, minmax(0, 1fr))` }}
-        >
-          {segmented}
-        </div>
+        {segments}
 
         {notReady || (view === 'supplies' ? (
           <>
             {supplyList(supplies)}
-            {supplyActivity.length > 0 && (
-              <section>
-                <p className={label}>Recent supply changes</p>
-                {supplyActivityList}
-              </section>
-            )}
+            {supplyActivityList}
           </>
         ) : (
           <>
             {searchInput}
 
-            <div className="rounded-xl border border-line bg-surface">
-              {shown.map((r, i) => (
-                <button
-                  key={r.id} onClick={() => pickFragrance(r)}
-                  className={`flex min-h-12 w-full items-center justify-between gap-3 p-3.5 text-left transition-colors hover:bg-surface-2 ${
-                    i < shown.length - 1 ? 'border-b border-line' : ''
-                  }`}
-                >
-                  <span className="min-w-0">
-                    <span className="block text-[15px] font-medium">{r.name}</span>
-                    <span className="block text-[13px] tabular-nums text-muted">
-                      {sold[r.id] || 0} sold in {SOLD_DAYS} days{isLow(r) && lowTag}
-                    </span>
-                  </span>
-                  <span className={`shrink-0 text-[14px] font-medium tabular-nums ${isLow(r) ? 'text-warn' : 'text-muted'}`}>
-                    {stockText(r)}
-                  </span>
-                </button>
-              ))}
-              {shown.length === 0 && (
-                <p className="p-5 text-center text-[14px] text-muted">{emptyMessage}</p>
-              )}
-            </div>
+            {shown.length === 0 ? empty : (
+              <List>
+                {shown.map((r) => (
+                  <ListRow
+                    key={r.id} onClick={() => pickFragrance(r)} title={r.name}
+                    subtitle={`${sold[r.id] || 0} sold in ${SOLD_DAYS} days`}
+                    trailing={<>{stockCell(stockText(r), isLow(r))}{isLow(r) && <LowBadge />}</>}
+                  />
+                ))}
+              </List>
+            )}
 
             {/* A low supply belongs in the answer to "do I need to order". */}
             {view === 'low' && !q && lowSupplies.length > 0 && (
               <section>
-                <p className={label}>Supplies running low</p>
+                <SectionHeader title="Supplies running low" count={lowSupplies.length} />
                 {supplyList(lowSupplies)}
               </section>
             )}
@@ -519,73 +483,40 @@ export default function InventoryPage() {
 
             <div className="[&>button]:w-full">{lossButton}</div>
 
-            {activity.length > 0 && (
-              <section>
-                <p className={label}>Recent stock changes</p>
-                {activityList}
-              </section>
-            )}
+            {activityList}
           </>
         ))}
 
-        {openRow && (
-          <StockSheet
-            row={openRow} variant="sheet" meta={meta[openRow.id]} low={isLow(openRow)}
-            sold={sold[openRow.id] || 0} lastRestock={lastRestock[openRow.id]}
-            canManage={canManage}
-            onClose={() => setSheet(null)} onChanged={load}
-            onDeactivated={(name) => { setSheet(null); setNotice(`${name} deactivated.`); load(); }}
-          />
-        )}
-        {openSupply && (
-          <SupplySheet
-            row={openSupply} variant="sheet" low={isLowSupply(openSupply)}
-            lastRestock={lastSupplyRestock[openSupply.id]}
-            onClose={() => setSupplyOpen(null)} onChanged={load}
-          />
-        )}
+        {stockPanel('sheet')}
+        {supplyPanel('sheet')}
       </div>
 
       {/* ================= desktop: table + side panel =================== */}
       <div className="hidden h-screen desk:flex">
         <div className="min-w-0 flex-1 overflow-y-auto p-6">
           {/* Capped so the numbers stay near the names they belong to. */}
-          <div className="max-w-4xl space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Inventory</h1>
-              <div className="flex gap-2">
-                {lossButton}
-                {addButton}
-              </div>
-            </div>
+          <div className="mx-auto max-w-4xl space-y-5">
+            <PageHeader title="Inventory" actions={<>{lossButton}{addButton}</>} />
 
             {banners}
 
-            <div className="inline-grid grid-flow-col gap-1 rounded-lg bg-surface-2 p-1">
-              {segmented}
+            <div className="flex items-center gap-3">
+              {segments}
+              {view !== 'supplies' && status === 'ready' && <div className="min-w-0 flex-1">{searchInput}</div>}
             </div>
 
             {notReady || (view === 'supplies' ? (
               <>
                 {supplyTable(supplies)}
-                {supplyActivity.length > 0 && (
-                  <section className="pt-2">
-                    <p className={label}>Recent supply changes</p>
-                    {supplyActivityList}
-                  </section>
-                )}
+                {supplyActivityList}
               </>
             ) : (
               <>
-                {searchInput}
-
-                <div className="overflow-x-auto rounded-xl border border-line bg-surface">
-                  {shown.length === 0 ? (
-                    <p className="p-6 text-center text-[14px] text-muted">{emptyMessage}</p>
-                  ) : (
+                {shown.length === 0 ? empty : (
+                  <Card padded={false} className="overflow-x-auto">
                     <table className="w-full border-collapse">
                       <thead>
-                        <tr>
+                        <tr className="border-b border-border bg-subtle/60">
                           <th className={`${th} text-left`}>Fragrance</th>
                           <th className={`${th} text-right`}>Stock</th>
                           <th className={`${th} text-right ${extra}`}>50 ml</th>
@@ -594,27 +525,22 @@ export default function InventoryPage() {
                           <th className={`${th} text-right`}>Sold · {SOLD_DAYS} days</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody className="divide-y divide-border">
                         {shown.map((r) => {
                           const m = meta[r.id] || {};
                           const selected = openRow?.id === r.id;
                           return (
-                            <tr
-                              key={r.id} onClick={() => pickFragrance(r)}
-                              className={`cursor-pointer border-b border-line last:border-b-0 ${
-                                selected ? 'bg-accent-tint' : 'hover:bg-surface-2'
-                              }`}
-                            >
-                              <td className="px-3.5 py-3 text-[15px]">
-                                {rowButton(r.name, () => pickFragrance(r), selected)}
-                                {isLow(r) && <span className="block text-[13px]">{lowTag}</span>}
+                            <tr key={r.id} onClick={() => pickFragrance(r)} className={rowCls(selected)}>
+                              <td className="px-4 py-3 text-body-sm">
+                                <span className="flex items-center gap-2">
+                                  {rowButton(r.name, () => pickFragrance(r), selected)}
+                                  {isLow(r) && <LowBadge />}
+                                </span>
                               </td>
-                              <td className={`${td} text-right ${isLow(r) ? 'font-medium text-warn' : 'text-muted'}`}>
-                                {stockText(r)}
-                              </td>
-                              <td className={`${td} text-right text-muted ${extra}`}>{rupees(m.price_50)}</td>
-                              <td className={`${td} text-right text-muted ${extra}`}>{rupees(m.price_100)}</td>
-                              <td className={`${td} text-right text-muted ${extra}`}>
+                              <td className={`${td} text-right`}>{stockCell(stockText(r), isLow(r))}</td>
+                              <td className={`${td} text-right text-fg-muted ${extra}`}>{rupees(m.price_50)}</td>
+                              <td className={`${td} text-right text-fg-muted ${extra}`}>{rupees(m.price_100)}</td>
+                              <td className={`${td} text-right text-fg-muted ${extra}`}>
                                 {m.oil_pct === undefined ? '—' : `${m.oil_pct}%`}
                               </td>
                               <td className={`${td} text-right font-medium`}>{sold[r.id] || 0}</td>
@@ -623,45 +549,25 @@ export default function InventoryPage() {
                         })}
                       </tbody>
                     </table>
-                  )}
-                </div>
+                  </Card>
+                )}
 
                 {view === 'low' && !q && lowSupplies.length > 0 && (
-                  <section className="pt-2">
-                    <p className={label}>Supplies running low</p>
+                  <section>
+                    <SectionHeader title="Supplies running low" count={lowSupplies.length} />
                     {supplyTable(lowSupplies)}
                   </section>
                 )}
 
                 {inactiveSection}
-
-                {activity.length > 0 && (
-                  <section className="pt-2">
-                    <p className={label}>Recent stock changes</p>
-                    {activityList}
-                  </section>
-                )}
+                {activityList}
               </>
             ))}
           </div>
         </div>
 
-        {openRow && (
-          <StockSheet
-            row={openRow} variant="panel" meta={meta[openRow.id]} low={isLow(openRow)}
-            sold={sold[openRow.id] || 0} lastRestock={lastRestock[openRow.id]}
-            canManage={canManage}
-            onClose={() => setSheet(null)} onChanged={load}
-            onDeactivated={(name) => { setSheet(null); setNotice(`${name} deactivated.`); load(); }}
-          />
-        )}
-        {openSupply && (
-          <SupplySheet
-            row={openSupply} variant="panel" low={isLowSupply(openSupply)}
-            lastRestock={lastSupplyRestock[openSupply.id]}
-            onClose={() => setSupplyOpen(null)} onChanged={load}
-          />
-        )}
+        {stockPanel('panel')}
+        {supplyPanel('panel')}
       </div>
     </>
   );
@@ -669,51 +575,46 @@ export default function InventoryPage() {
 
 /* ------------------------------------------------------------ panel chrome */
 // variant 'sheet' is the phone's bottom sheet; 'panel' is the desktop side
-// column. Both close with a real button and with Escape.
+// column. Both close with the close icon and with Escape.
 function Panel({ variant, title, onClose, children }) {
-  const ref = useRef(null);
   const closeRef = useRef(onClose);
   useEffect(() => { closeRef.current = onClose; });
 
   useEffect(() => {
+    if (variant !== 'panel') return undefined;   // Sheet handles its own Escape
     const onKey = (e) => { if (e.key === 'Escape') closeRef.current(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [variant]);
 
-  // Focus moves into the sheet once, on open, so a keyboard or screen reader
-  // is not left on the row behind it.
-  useEffect(() => { if (variant === 'sheet') ref.current?.focus(); }, [variant]);
-
-  const closeButton = (
-    <button onClick={onClose} className={`h-10 shrink-0 px-3 ${secondary} text-[14px]!`}>
-      Close
-    </button>
-  );
-
-  if (variant === 'panel') {
-    return (
-      <aside aria-label={title} className="w-[360px] shrink-0 overflow-y-auto border-l border-line bg-surface px-5 py-6">
-        <div className="mb-1 flex items-start justify-between gap-3">
-          <h2 className="text-[19px] font-semibold">{title}</h2>
-          {closeButton}
-        </div>
-        {children}
-      </aside>
-    );
-  }
+  if (variant === 'sheet') return <Sheet title={title} onClose={onClose}>{children}</Sheet>;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-end bg-text/40" onClick={onClose}>
-      <div
-        ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title}
-        className="mx-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-xl border-t border-line bg-surface px-4 pb-6 pt-4 outline-none md:max-w-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="mb-1 text-[19px] font-semibold">{title}</h2>
-        {children}
-        <button onClick={onClose} className={`mt-6 h-12 w-full ${secondary}`}>Close</button>
+    <aside aria-label={title} className="flex w-[380px] shrink-0 flex-col border-l border-border bg-card">
+      <div className="flex min-h-[72px] items-center gap-2 border-b border-border pl-5 pr-3">
+        <h2 className="min-w-0 flex-1 truncate text-title font-semibold">{title}</h2>
+        <IconButton icon={IconClose} label="Close" onClick={onClose} />
       </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
+    </aside>
+  );
+}
+
+function StockLine({ text, low }) {
+  return (
+    <div className="mb-5 flex items-center gap-2">
+      <span className={`text-body-sm tabular-nums ${low ? 'font-medium text-critical-fg' : 'text-fg-secondary'}`}>{text}</span>
+      {low && <Badge tone="critical">Running low</Badge>}
+    </div>
+  );
+}
+
+// Label and value on one line, divided like a list.
+function Detail({ label, value }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2.5">
+      <dt className="text-body-sm text-fg-muted">{label}</dt>
+      <dd className="text-body-sm font-medium tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -723,7 +624,6 @@ function Panel({ variant, title, onClose, children }) {
 // saves says exactly what it will record. A mis-tap on +1000 or a double tap on
 // a slow network used to write a permanent row nobody but the owner could undo.
 function AddStock({ heading, help, presets, unit, targetName, onAdd }) {
-  const id = useId();
   const [picked, setPicked] = useState(null);
   const [custom, setCustom] = useState('');
   const [busy, setBusy] = useState(false);
@@ -744,39 +644,35 @@ function AddStock({ heading, help, presets, unit, targetName, onAdd }) {
   }
 
   return (
-    <section className="mb-6">
-      <p className={label}>{heading}</p>
-      {help && <p className="mb-2 text-[13px] text-muted">{help}</p>}
+    <section className="mb-6 space-y-3">
+      <div>
+        <p className="text-body-sm font-semibold">{heading}</p>
+        {help && <p className="mt-0.5 text-small text-fg-muted">{help}</p>}
+      </div>
 
-      <div className="mb-2 grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         {presets.map((p) => (
-          <button
-            key={p} aria-pressed={picked === p && !custom}
+          <Choice
+            key={p} selected={picked === p && !custom} className="tabular-nums"
             onClick={() => { setPicked(picked === p && !custom ? null : p); setCustom(''); setDone(''); }}
-            className={`h-12 ${toggle(picked === p && !custom)}`}
           >
             {count(p)}
-          </button>
+          </Choice>
         ))}
       </div>
 
-      <label htmlFor={id} className="sr-only">Other amount in {unitName}</label>
-      <div className="mb-3 flex items-center rounded-lg border border-line bg-surface transition-colors focus-within:border-accent-deep">
-        <input
-          id={id} type="tel" inputMode="numeric" value={custom}
-          onChange={(e) => { setCustom(e.target.value.replace(/\D/g, '')); setDone(''); }}
-          placeholder="Other amount"
-          className="min-w-0 flex-1 bg-transparent px-4 py-3 text-base tabular-nums outline-none"
-        />
-        <span className="pr-4 text-[15px] text-muted">{unitName}</span>
-      </div>
+      <TextInput
+        type="tel" inputMode="numeric" value={custom} suffix={unitName}
+        aria-label={`Other amount in ${unitName}`} placeholder="Other amount"
+        onChange={(e) => { setCustom(e.target.value.replace(/\D/g, '')); setDone(''); }}
+      />
 
-      {err && <p className="mb-2 text-[13px] text-warn" role="alert">{err}</p>}
-      {done && <p className="mb-2 text-[14px] font-medium text-ok" role="status">{done}</p>}
+      {err && <Banner tone="critical" title="Not added">{err}</Banner>}
+      {done && <Banner tone="success" title={done} />}
 
-      <button onClick={commit} disabled={!amount || busy} className={`h-14 w-full ${primary}`}>
-        {busy ? 'Adding…' : amount ? `Add ${supplyAmount(amount, unit)} to ${targetName}` : 'Choose an amount'}
-      </button>
+      <Button tone="primary" size="lg" block onClick={commit} disabled={!amount || busy}>
+        {busy ? 'Adding…' : amount ? `Add ${supplyAmount(amount, unit)}` : 'Choose an amount'}
+      </Button>
     </section>
   );
 }
@@ -803,9 +699,7 @@ function SupplySheet({ row, onClose, onChanged, variant = 'sheet', low, lastRest
 
   return (
     <Panel variant={variant} title={row.name} onClose={onClose}>
-      <p className={`mb-5 text-[14px] tabular-nums ${low ? 'font-medium text-warn' : 'text-muted'}`}>
-        {supplyQty(row)}{low && ' · running low'}
-      </p>
+      <StockLine text={supplyQty(row)} low={low} />
       {row.missing_restock && <NeedsCorrecting />}
 
       <AddStock
@@ -817,28 +711,22 @@ function SupplySheet({ row, onClose, onChanged, variant = 'sheet', low, lastRest
         unit={row.unit} targetName={row.name} onAdd={addStock}
       />
 
-      {variant === 'panel' && (
-        <>
-          <p className={label}>Details</p>
-          <div className="border-t border-line">
-            <Stat
-              label={`Used in last ${Math.round(Number(row.window_days) || 30)} days`}
-              value={supplyAmount(row.used_window || 0, row.unit)}
-            />
-            <Stat label="Last restocked" last value={lastRestock ? shortDate(lastRestock) : 'never'} />
-          </div>
-        </>
-      )}
+      <dl className="divide-y divide-border border-y border-border">
+        <Detail
+          label={`Used in last ${Math.round(Number(row.window_days) || 30)} days`}
+          value={supplyAmount(row.used_window || 0, row.unit)}
+        />
+        <Detail label="Last restocked" value={lastRestock ? shortDate(lastRestock) : 'Never'} />
+      </dl>
     </Panel>
   );
 }
 
 function NeedsCorrecting() {
   return (
-    <p className="mb-5 rounded-lg border border-warn/40 bg-warn/[0.06] px-3.5 py-3 text-[13px] text-text">
-      The estimate went below zero, which means a delivery was not recorded. Add
-      that delivery below and the level corrects itself.
-    </p>
+    <Banner tone="warning" title="Stock needs correcting" className="mb-5">
+      The estimate went below zero, so a delivery wasn’t recorded. Add that delivery below and the level corrects itself.
+    </Banner>
   );
 }
 
@@ -874,9 +762,7 @@ function StockSheet({ row, onClose, onChanged, onDeactivated, variant = 'sheet',
 
   return (
     <Panel variant={variant} title={row.name} onClose={onClose}>
-      <p className={`mb-5 text-[14px] tabular-nums ${low ? 'font-medium text-warn' : 'text-muted'}`}>
-        {stockText(row)}{low && ' · running low'}
-      </p>
+      <StockLine text={stockText(row)} low={low} />
       {row.missing_restock && <NeedsCorrecting />}
 
       {editing ? (
@@ -886,60 +772,33 @@ function StockSheet({ row, onClose, onChanged, onDeactivated, variant = 'sheet',
         />
       ) : (
         <>
-          <AddStock
-            heading="Add stock" presets={PRESETS} unit="ml"
-            targetName={row.name} onAdd={addOil}
-          />
+          <AddStock heading="Add stock" presets={PRESETS} unit="ml" targetName={row.name} onAdd={addOil} />
 
-          {variant === 'panel' && (
-            <>
-              <p className={label}>Details</p>
-              <div className="mb-6 border-t border-line">
-                <Stat label="Price 50 ml" value={rupees(meta?.price_50)} />
-                <Stat label="Price 100 ml" value={rupees(meta?.price_100)} />
-                <Stat label="Oil concentration" value={meta?.oil_pct == null ? '—' : `${meta.oil_pct}%`} />
-                <Stat label={`Sold in ${SOLD_DAYS} days`} value={`${sold} bottle${sold === 1 ? '' : 's'}`} />
-                <Stat label="Last restocked" last value={lastRestock ? shortDate(lastRestock) : 'never'} />
-              </div>
-            </>
-          )}
-
-          {variant === 'sheet' && (
-            <p className="mb-6 text-[13px] tabular-nums text-muted">
-              {sold} sold in {SOLD_DAYS} days · last restocked {lastRestock ? shortDate(lastRestock) : 'never'}
-            </p>
-          )}
+          <dl className="mb-6 divide-y divide-border border-y border-border">
+            <Detail label="Price 50 ml" value={rupees(meta?.price_50)} />
+            <Detail label="Price 100 ml" value={rupees(meta?.price_100)} />
+            <Detail label="Oil concentration" value={meta?.oil_pct == null ? '—' : `${meta.oil_pct}%`} />
+            <Detail label={`Sold in ${SOLD_DAYS} days`} value={`${sold} bottle${sold === 1 ? '' : 's'}`} />
+            <Detail label="Last restocked" value={lastRestock ? shortDate(lastRestock) : 'Never'} />
+          </dl>
 
           {canManage && (
-            <section>
-              <p className={label}>Manage</p>
-              {err && <p className="mb-2 text-[13px] text-warn" role="alert">{err}</p>}
-              <button onClick={() => setEditing(true)} className={`mb-2 h-12 w-full ${secondary}`}>
-                Edit price and oil %
-              </button>
+            <section className="space-y-2">
+              <p className="text-body-sm font-semibold">Manage</p>
+              {err && <Banner tone="critical" title="Not saved">{err}</Banner>}
+              <Button block onClick={() => setEditing(true)}>Edit price and oil %</Button>
               {!confirming ? (
-                <button
-                  onClick={() => setConfirming(true)}
-                  className="h-12 w-full rounded-lg border border-warn/40 bg-warn/[0.06] text-[15px] font-medium text-warn transition-colors hover:bg-warn/10"
-                >
-                  Deactivate fragrance
-                </button>
+                <Button tone="destructive-soft" block onClick={() => setConfirming(true)}>Deactivate</Button>
               ) : (
-                <div className="rounded-lg border border-warn/40 bg-warn/[0.06] p-3.5">
-                  <p className="mb-3 text-[14px] text-text">
-                    Deactivate {row.name}? It stops appearing on the bill. Its sales and
-                    stock history stay, and you can bring it back from All.
+                <div className="space-y-3 rounded-control bg-subtle p-3">
+                  <p className="text-body-sm">
+                    {row.name} stops appearing on the bill. Its sales and stock history stay, and you can bring it back from All.
                   </p>
                   <div className="grid grid-cols-2 gap-2">
-                    <button onClick={() => setConfirming(false)} className={`h-12 ${secondary}`}>
-                      Keep it
-                    </button>
-                    <button
-                      onClick={deactivate} disabled={busy}
-                      className="h-12 rounded-lg bg-warn text-[15px] font-semibold text-paper transition-colors disabled:opacity-60"
-                    >
+                    <Button block onClick={() => setConfirming(false)}>Keep it</Button>
+                    <Button tone="destructive" block onClick={deactivate} disabled={busy}>
                       {busy ? 'Saving…' : 'Deactivate'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -948,15 +807,6 @@ function StockSheet({ row, onClose, onChanged, onDeactivated, variant = 'sheet',
         </>
       )}
     </Panel>
-  );
-}
-
-function Stat({ label: text, value, last }) {
-  return (
-    <div className={`flex items-baseline justify-between gap-3 py-2.5 ${last ? '' : 'border-b border-line'}`}>
-      <span className="text-[14px] text-muted">{text}</span>
-      <span className="text-[14px] font-medium tabular-nums">{value}</span>
-    </div>
   );
 }
 
@@ -979,24 +829,39 @@ function InactiveList({ list, onChanged }) {
 
   return (
     <section>
-      <p className={label}>Deactivated · {list.length}</p>
-      {err && <p className="mb-2 text-[13px] text-warn" role="alert">{err}</p>}
-      <div className="rounded-xl border border-line bg-surface">
-        {list.map((f, i) => (
-          <div key={f.id} className={`flex items-center justify-between gap-3 p-3.5 ${
-            i < list.length - 1 ? 'border-b border-line' : ''}`}>
-            <span className="text-[15px] text-muted">{f.name}</span>
-            <button onClick={() => reactivate(f)} disabled={busyId === f.id} className={`h-11 px-4 ${secondary}`}>
-              {busyId === f.id ? 'Saving…' : 'Reactivate'}
-            </button>
-          </div>
+      <SectionHeader title="Deactivated" count={list.length} />
+      {err && <Banner tone="critical" title="Not saved" className="mb-2">{err}</Banner>}
+      <List>
+        {list.map((f) => (
+          <ListRow
+            key={f.id} title={<span className="text-fg-secondary">{f.name}</span>}
+            trailing={
+              <Button size="sm" onClick={() => reactivate(f)} disabled={busyId === f.id}>
+                {busyId === f.id ? 'Saving…' : 'Reactivate'}
+              </Button>
+            }
+          />
         ))}
-      </div>
+      </List>
     </section>
   );
 }
 
 /* ------------------------------------------------------------------- edit */
+// A numeric field with a unit drawn beside it.
+function NumField({ label, value, onChange, prefix, suffix, error, help, integer }) {
+  return (
+    <Field label={label} error={error} help={help}>
+      {(p) => (
+        <TextInput
+          {...p} type="tel" inputMode={integer ? 'numeric' : 'decimal'} prefix={prefix} suffix={suffix} value={value}
+          onChange={(e) => onChange(e.target.value.replace(integer ? /\D/g : /[^\d.]/g, ''))}
+        />
+      )}
+    </Field>
+  );
+}
+
 function EditFragrance({ row, onCancel, onSaved }) {
   const [p50, setP50] = useState('');
   const [p100, setP100] = useState('');
@@ -1032,47 +897,23 @@ function EditFragrance({ row, onCancel, onSaved }) {
   }
 
   return (
-    <section>
-      <p className={label}>Edit price and oil %</p>
-      <div className="mb-3 grid grid-cols-3 gap-2">
-        <Field label="50 ml ₹" value={p50} onChange={setP50} />
-        <Field label="100 ml ₹" value={p100} onChange={setP100} />
-        <Field label="Oil %" value={pct} onChange={setPct} invalid={!pctOk && pct !== ''} />
+    <section className="space-y-4">
+      <p className="text-body-sm font-semibold">Edit price and oil %</p>
+      <div className="grid grid-cols-2 gap-3">
+        <NumField label="50 ml" prefix="₹" value={p50} onChange={setP50} integer />
+        <NumField label="100 ml" prefix="₹" value={p100} onChange={setP100} integer />
       </div>
-      <p className={`mb-4 text-[13px] ${!pctOk ? 'font-medium text-warn' : 'text-muted'}`}>
-        {!pctOk
-          ? 'Oil % must be between 1 and 100.'
-          : 'Changing oil % affects future sales only. Past sales keep the rate that applied at the time.'}
-      </p>
-      {err && <p className="mb-3 text-[13px] text-warn" role="alert">{err}</p>}
+      <NumField
+        label="Oil concentration" suffix="%" value={pct} onChange={setPct}
+        error={!pctOk && pct !== '' ? 'Oil % must be between 1 and 100.' : ''}
+        help="Affects future sales only. Past sales keep the rate that applied at the time."
+      />
+      {err && <Banner tone="critical" title="Not saved">{err}</Banner>}
       <div className="grid grid-cols-2 gap-2">
-        <button onClick={onCancel} className={`h-12 ${secondary}`}>Cancel</button>
-        <button onClick={save} disabled={busy || !pctOk} className={`h-12 ${primary}`}>
-          {busy ? 'Saving…' : 'Save changes'}
-        </button>
+        <Button block onClick={onCancel}>Cancel</Button>
+        <Button tone="primary" block onClick={save} disabled={busy || !pctOk}>{busy ? 'Saving…' : 'Save changes'}</Button>
       </div>
     </section>
-  );
-}
-
-function Field({ label: text, value, onChange, invalid, suffix }) {
-  const id = useId();
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
-        {text}
-      </label>
-      <div className={`flex items-center rounded-lg border bg-surface transition-colors focus-within:border-accent-deep ${
-        invalid ? 'border-warn' : 'border-line'
-      }`}>
-        <input
-          id={id} type="tel" inputMode="decimal" value={value}
-          onChange={(e) => onChange(e.target.value.replace(/[^\d.]/g, ''))}
-          className="min-w-0 flex-1 bg-transparent px-3 py-3 text-base tabular-nums outline-none"
-        />
-        {suffix && <span className="pr-3 text-[15px] text-muted">{suffix}</span>}
-      </div>
-    </div>
   );
 }
 
@@ -1082,7 +923,6 @@ function Field({ label: text, value, onChange, invalid, suffix }) {
 // confirmation matters — cleared fields alone read as "did that work?" and
 // people add the same thing twice.
 function AddFragrance({ onDone, onGoTo }) {
-  const nameId = useId();
   const [name, setName] = useState('');
   const [p50, setP50] = useState('650');   // placeholder defaults, see lib/supabase.js
   const [p100, setP100] = useState('950');
@@ -1127,7 +967,7 @@ function AddFragrance({ onDone, onGoTo }) {
       });
       // The fragrance exists either way; say which half failed so the oil is
       // added from the list rather than the fragrance added twice.
-      if (sErr) stockNote = ' The opening stock did not save — add it from the list.';
+      if (sErr) stockNote = ' The opening stock didn’t save — add it from the list.';
     }
 
     setAdded((a) => [{ id: data.id, name: data.name, p50, p100, stock: stockNote ? '' : stock }, ...a]);
@@ -1147,89 +987,69 @@ function AddFragrance({ onDone, onGoTo }) {
   }
 
   return (
-    <div className="space-y-4">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-[22px] font-semibold tracking-tight">Add fragrance</h1>
-        <button onClick={onDone} className={`h-12 px-5 ${secondary}`}>Done</button>
-      </header>
+    <div className="space-y-5">
+      <PageHeader title="Add fragrance" back={onDone} backLabel="Back to inventory" actions={<Button onClick={onDone}>Done</Button>} />
 
-      {flash && (
-        <p role="status" className="rounded-lg border border-ok/30 bg-ok/10 px-4 py-3 text-[14px] font-medium text-ok">
-          {flash}
-        </p>
-      )}
-      {err && <p role="alert" className="rounded-lg border border-warn bg-warn/10 px-4 py-3 text-[14px] text-warn">{err}</p>}
+      {flash && <Banner tone="success" title={flash} />}
+      {err && <Banner tone="critical" title="Not added">{err}</Banner>}
 
-      <div>
-        <label htmlFor={nameId} className={label}>Fragrance name</label>
-        <input
-          id={nameId}
-          value={name}
-          onChange={(e) => { setName(e.target.value); setFlash(''); setForce(false); }}
-          placeholder="e.g. Musk Abiyad" autoFocus
-          className={`${input} py-3.5 ${dupe ? 'border-accent-deep!' : ''}`}
-        />
-      </div>
-
-      {dupe && (
-        <div className="rounded-xl border border-accent-line bg-accent-tint p-3.5">
-          <p className="mb-0.5 text-[15px] font-semibold text-accent-deep">
-            {dupe.active === false ? 'This exists, but is deactivated' : 'This already exists'}
-          </p>
-          <p className="mb-3.5 text-[13px] tabular-nums text-muted">
-            {rupees(dupe.price_50)} / {rupees(dupe.price_100)} · {dupe.oil_pct}% oil
-          </p>
-          {dupe.active === false ? (
-            <button onClick={() => reactivate(dupe)} disabled={busy} className={`mb-2 h-12 w-full ${primary}`}>
-              Reactivate it
-            </button>
-          ) : (
-            <button onClick={() => onGoTo(dupe.id)} className={`mb-2 h-12 w-full ${primary}`}>
-              Open it in the list
-            </button>
+      <Card className="space-y-4">
+        <Field label="Fragrance name">
+          {(p) => (
+            <TextInput
+              {...p} value={name} autoFocus placeholder="e.g. Musk Abiyad"
+              onChange={(e) => { setName(e.target.value); setFlash(''); setForce(false); }}
+            />
           )}
-          <button onClick={() => setForce(true)} className={`h-12 w-full ${secondary}`}>
-            Add as a separate fragrance
-          </button>
-        </div>
-      )}
+        </Field>
 
-      <div className={dupe ? 'pointer-events-none opacity-40' : ''}>
-        <div className="mb-3.5 grid grid-cols-2 gap-3">
-          <Field label="Price 50 ml" value={p50} onChange={setP50} suffix="₹" />
-          <Field label="Price 100 ml" value={p100} onChange={setP100} suffix="₹" />
-        </div>
-        <div className="mb-1.5 grid grid-cols-2 gap-3">
-          <Field label="Oil %" value={pct} onChange={setPct} suffix="%" invalid={!pctOk} />
-          <Field label="Oil you have" value={stock} onChange={setStock} suffix="ml" />
-        </div>
-        <p className={`mb-5 text-[13px] ${pctOk ? 'text-muted' : 'font-medium text-warn'}`}>
-          {pctOk
-            ? 'Include what’s in storage. Approximate is fine.'
-            : 'Oil % must be between 1 and 100.'}
-        </p>
-        <button
-          onClick={add} disabled={busy || !name.trim() || !pctOk}
-          className={`h-14 w-full ${primary} text-[17px]!`}
-        >
-          {busy ? 'Adding…' : 'Add fragrance'}
-        </button>
-      </div>
+        {dupe && (
+          <Banner
+            tone="warning"
+            title={dupe.active === false ? 'This exists, but is deactivated' : 'This already exists'}
+            action={
+              <div className="flex flex-wrap gap-2">
+                {dupe.active === false
+                  ? <Button size="sm" tone="primary" onClick={() => reactivate(dupe)} disabled={busy}>Reactivate it</Button>
+                  : <Button size="sm" tone="primary" onClick={() => onGoTo(dupe.id)}>Open it</Button>}
+                <Button size="sm" onClick={() => setForce(true)}>Add as a separate fragrance</Button>
+              </div>
+            }
+          >
+            <span className="tabular-nums">{rupees(dupe.price_50)} / {rupees(dupe.price_100)} · {dupe.oil_pct}% oil</span>
+          </Banner>
+        )}
+
+        <fieldset disabled={!!dupe} className={`space-y-4 ${dupe ? 'opacity-40' : ''}`}>
+          <div className="grid grid-cols-2 gap-3">
+            <NumField label="Price 50 ml" prefix="₹" value={p50} onChange={setP50} integer />
+            <NumField label="Price 100 ml" prefix="₹" value={p100} onChange={setP100} integer />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <NumField label="Oil %" suffix="%" value={pct} onChange={setPct} error={!pctOk ? 'Between 1 and 100.' : ''} />
+            <NumField label="Oil you have" suffix="ml" value={stock} onChange={setStock} integer help="Approximate is fine." />
+          </div>
+          <Button tone="primary" size="lg" block onClick={add} disabled={busy || !name.trim() || !pctOk}>
+            {busy ? 'Adding…' : 'Add fragrance'}
+          </Button>
+        </fieldset>
+      </Card>
 
       {added.length > 0 && (
         <section>
-          <p className={label}>Added just now · {added.length}</p>
-          <div className="rounded-xl border border-line bg-surface">
-            {added.map((a, i) => (
-              <div key={a.id} className={`flex items-baseline justify-between gap-3 p-3 ${
-                i < added.length - 1 ? 'border-b border-line' : ''}`}>
-                <span className="text-[15px]">{a.name}</span>
-                <span className="text-[13px] tabular-nums text-muted">
-                  {rupees(a.p50)} / {rupees(a.p100)}{a.stock ? ` · ${ml(Number(a.stock))}` : ''}
-                </span>
-              </div>
+          <SectionHeader title="Added just now" count={added.length} />
+          <List>
+            {added.map((a) => (
+              <ListRow
+                key={a.id} title={a.name}
+                trailing={
+                  <span className="text-small tabular-nums text-fg-muted">
+                    {rupees(a.p50)} / {rupees(a.p100)}{a.stock ? ` · ${ml(Number(a.stock))}` : ''}
+                  </span>
+                }
+              />
             ))}
-          </div>
+          </List>
         </section>
       )}
     </div>
@@ -1238,7 +1058,6 @@ function AddFragrance({ onDone, onGoTo }) {
 
 /* ------------------------------------------------------------------- loss */
 function ReportLoss({ rows, onDone, onCancel }) {
-  const ids = { f: useId(), a: useId(), n: useId() };
   const [fragranceId, setFragranceId] = useState('');
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
@@ -1268,80 +1087,49 @@ function ReportLoss({ rows, onDone, onCancel }) {
   }
 
   return (
-    <div className="space-y-4">
-      <header className="flex items-center justify-between gap-3">
-        <h1 className="text-[22px] font-semibold tracking-tight">Report a loss</h1>
-        <button onClick={onCancel} className={`h-12 px-5 ${secondary}`}>Cancel</button>
-      </header>
+    <div className="space-y-5">
+      <PageHeader title="Report a loss" back={onCancel} backLabel="Back to inventory" />
 
-      {err && <p role="alert" className="rounded-lg border border-warn bg-warn/10 px-4 py-3 text-[14px] text-warn">{err}</p>}
+      {err && <Banner tone="critical" title="Not recorded">{err}</Banner>}
 
-      <div>
-        <label htmlFor={ids.f} className={label}>Fragrance</label>
-        <select
-          id={ids.f} value={fragranceId} onChange={(e) => setFragranceId(e.target.value)}
-          className={`${input} py-3.5`}
-        >
-          <option value="">Choose…</option>
-          {rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
-        {chosen && (
-          <p className="mt-1.5 text-[13px] tabular-nums text-muted">In stock: {stockText(chosen)}</p>
-        )}
-      </div>
+      <Card className="space-y-5">
+        <Field label="Fragrance" help={chosen ? `In stock: ${stockText(chosen)}` : undefined}>
+          {(p) => (
+            <Select {...p} value={fragranceId} onChange={(e) => setFragranceId(e.target.value)}>
+              <option value="">Choose a fragrance</option>
+              {rows.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select>
+          )}
+        </Field>
 
-      <div>
-        <label htmlFor={ids.a} className={label}>How much was lost</label>
-        <div className={`flex items-center rounded-lg border bg-surface px-4 transition-colors focus-within:border-accent-deep ${
-          overStock ? 'border-warn' : 'border-line'
-        }`}>
-          <input
-            id={ids.a} type="tel" inputMode="numeric" value={amount}
-            onChange={(e) => setAmount(e.target.value.replace(/\D/g, ''))}
-            className="w-full bg-transparent py-3.5 text-base tabular-nums outline-none"
-          />
-          <span className="text-[15px] text-muted">ml</span>
+        <div className="space-y-2">
+          <NumField label="How much was lost" suffix="ml" value={amount} onChange={setAmount} integer />
+          {overStock && (
+            <Banner tone="warning" title="More than the estimated stock">Check the amount — it can still be recorded.</Banner>
+          )}
         </div>
-        {overStock && (
-          <p className="mt-1.5 text-[13px] font-medium text-warn">
-            That is more than the estimated stock. Check the amount — it can still be recorded.
-          </p>
-        )}
-      </div>
 
-      <div>
-        <p className={label}>What happened</p>
-        <div className="grid grid-cols-2 gap-2">
-          {LOSS_REASONS.map((r) => (
-            <button
-              key={r} onClick={() => setReason(r)} aria-pressed={reason === r}
-              className={`h-12 capitalize ${toggle(reason === r)}`}
-            >
-              {r}
-            </button>
-          ))}
+        <Field label="What happened">
+          {() => (
+            <div className="grid grid-cols-2 gap-2">
+              {LOSS_REASONS.map((r) => (
+                <Choice key={r} selected={reason === r} onClick={() => setReason(r)} className="capitalize">{r}</Choice>
+              ))}
+            </div>
+          )}
+        </Field>
+
+        <Field label="Note" optional>
+          {(p) => <TextInput {...p} value={note} onChange={(e) => setNote(e.target.value)} />}
+        </Field>
+
+        <div className="space-y-2">
+          <Button tone="primary" size="lg" block onClick={submit} disabled={busy || !fragranceId || !amount || !reason}>
+            {busy ? 'Saving…' : 'Report loss'}
+          </Button>
+          <p className="text-center text-small text-fg-muted">Recorded with your name and shown to the owner.</p>
         </div>
-      </div>
-
-      <div>
-        <label htmlFor={ids.n} className="sr-only">Note</label>
-        <input
-          id={ids.n} value={note} onChange={(e) => setNote(e.target.value)}
-          placeholder="Note (optional)"
-          className={`${input} py-3.5`}
-        />
-      </div>
-
-      <p className="text-[13px] text-muted">
-        This is recorded with your name and shown to the owner.
-      </p>
-
-      <button
-        onClick={submit} disabled={busy || !fragranceId || !amount || !reason}
-        className={`h-14 w-full ${primary} text-[17px]!`}
-      >
-        {busy ? 'Saving…' : 'Report loss'}
-      </button>
+      </Card>
     </div>
   );
 }
