@@ -41,7 +41,7 @@ export const viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,          // stops iOS zooming when an input is focused
-  themeColor: '#FFFFFF',
+  themeColor: '#F8F8F6',
 };
 
 export default function RootLayout({ children }) {

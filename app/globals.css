@@ -25,7 +25,7 @@
      border ≥ 3:1 on white. */
 
   /* Surfaces */
-  --color-bg: #FFFFFF;              /* page — white; cards separate by their border */
+  --color-bg: #F8F8F6;              /* page — neutral off-white, just off the white cards */
   --color-card: #FFFFFF;            /* cards, inputs, sheets */
   --color-subtle: #F1EDE6;          /* hover, pressed, selected row, table head */
 
