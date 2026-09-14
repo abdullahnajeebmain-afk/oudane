@@ -27,11 +27,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, cleanPhone, isValidPhone, DEFAULT_PRICES, SIZES } from '../lib/supabase';
 import { priceBill, isRunning, describeOffer } from '../lib/offers';
-
 import { todayISO, shopNoon } from '../lib/shopTime';
+import {
+  Banner, Button, Choice, EmptyState, Field, PageHeader, SectionHeader, Segmented, TextInput,
+} from '../components/ui';
+import { IconSearch } from '../components/icons';
+
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const shortDate = (d) =>
   new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const phoneText = (p) => (p && p.length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : p || '');
 
 // v2: cart lines carry listPrice + manual instead of a single price (offers).
 const DRAFT_KEY = 'oudane.billDraft.v2';
@@ -39,12 +44,6 @@ const DRAFT_KEY = 'oudane.billDraft.v2';
 const focusVisible = (name) =>
   [...document.querySelectorAll(`[data-focus="${name}"]`)].find((el) => el.offsetParent)?.focus();
 const isDesk = () => window.matchMedia('(min-width: 1120px)').matches;
-
-const label = 'mb-2 block text-[11px] uppercase tracking-[0.14em] text-muted';
-const field =
-  'w-full rounded-lg border border-line bg-surface px-4 py-3.5 text-base outline-none transition-colors focus:border-accent';
-const secondary =
-  'rounded-lg border border-line bg-surface text-[15px] font-medium text-text transition-colors hover:bg-surface-2';
 
 // Staff read this with a customer waiting: say what happened and what to do.
 function saveErrorText(e) {
@@ -320,7 +319,7 @@ export default function BillScreen() {
 
   // Names whatever is still missing, so disabled pay buttons never look broken.
   const blocker = bottles === 0 ? 'Tap a fragrance to start'
-    : !declined && !isValidPhone(phone) ? 'Enter the phone number, or tap "No number"'
+    : !declined && !isValidPhone(phone) ? 'Enter the number, or mark that they won’t share it'
     : !declined && !phoneReady ? 'Checking the number…'
     : hasBlank ? 'A line has no price'
     : hasZero ? '₹0 is only allowed for the free bottle of a Buy X get Y offer'
@@ -445,13 +444,15 @@ export default function BillScreen() {
 
   /* ---- pieces both layouts use ------------------------------------------ */
 
-  // +91 is drawn, not typed, so staff don't add it themselves.
+  const changeNumber = () => { setEditingPhone(true); setTimeout(() => focusVisible('phone')); };
+
+  // +91 is drawn, not typed, so staff don't add it themselves. The hero of the
+  // screen: larger than any other control, readable at arm's length.
   const phoneInput = (big) => (
-    // Prefix, number and placeholder share one font size so they sit on one line.
-    <div className={`flex items-center rounded-lg border border-line bg-surface transition-colors focus-within:border-accent-deep ${
-      big ? 'text-[32px]' : 'text-[27px]'
+    <div className={`flex items-center rounded-control border border-border-input bg-card transition-colors focus-within:border-brand focus-within:outline-2 focus-within:outline-brand/30 ${
+      big ? 'h-16 text-[30px]' : 'h-14 text-[24px]'
     }`}>
-      <span className="pl-4 pr-2 font-medium tabular-nums text-muted">+91</span>
+      <span className="pl-4 pr-2 font-medium tabular-nums text-fg-muted">+91</span>
       <input
         data-focus="phone" type="tel" inputMode="numeric" autoComplete="off"
         aria-label="Customer phone number"
@@ -468,57 +469,49 @@ export default function BillScreen() {
           }
         }}
         placeholder="10 digits"
-        className="min-w-0 flex-1 bg-transparent py-3.5 pr-4 font-medium tabular-nums tracking-wide outline-none placeholder:font-normal placeholder:tracking-normal"
+        className="h-full min-w-0 flex-1 bg-transparent pr-4 font-medium tabular-nums tracking-wide text-fg outline-none placeholder:font-normal placeholder:tracking-normal placeholder:text-fg-muted"
       />
     </div>
   );
 
   const nameInput = (
-    <input
-      data-focus="name"
-      value={name} onChange={(e) => setName(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') { e.preventDefault(); focusVisible('search'); }
-      }}
-      aria-label="Customer name"
-      placeholder="Name (optional, used in messages)"
-      className={`mt-3 ${field}`}
-    />
+    <Field label="Name" optional help="Used to greet them in messages.">
+      {(p) => (
+        <TextInput
+          {...p} data-focus="name" value={name} onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); focusVisible('search'); } }}
+          autoComplete="off"
+        />
+      )}
+    </Field>
   );
 
-  // A real button, and it no longer wipes the number: a mis-tap after typing
-  // ten digits used to destroy them.
+  // A toggle, and it no longer wipes the number: a mis-tap after typing ten
+  // digits used to destroy them.
   const declineToggle = (
-    <button
-      onClick={() => setDeclined(!declined)}
-      aria-pressed={declined}
-      className={`min-h-12 w-full whitespace-nowrap px-3 py-2 text-[14px]! ${secondary} ${declined ? 'border-text' : ''}`}
+    <Choice
+      selected={declined} onClick={() => setDeclined(!declined)} className="w-full"
+      description={declined ? 'Tap to add a number' : undefined}
     >
-      {declined ? 'No number — tap to add one' : 'No number — customer won’t share'}
-    </button>
+      Customer won’t share a number
+    </Choice>
   );
 
   const searchInput = (
-    <input
-      data-focus="search"
+    <TextInput
+      data-focus="search" prefix={<IconSearch size={18} />}
       value={query} onChange={(e) => setQuery(e.target.value)}
-      aria-label="Search fragrances"
-      placeholder={`Search ${fragrances.length} fragrances`}
-      className={field}
+      aria-label="Search fragrances" placeholder={`Search ${fragrances.length} fragrances`}
     />
   );
 
-  // One tap saves. Two brass buttons, nothing else on screen is brass, and no
-  // default: the choice is the confirmation.
+  // One tap saves. No default: the choice is the confirmation.
   const payButtons = (
     <div className="grid grid-cols-2 gap-3">
       {['cash', 'upi'].map((m) => (
-        <button
-          key={m} onClick={() => save(m)} disabled={!canSave}
-          className="h-14 rounded-lg bg-accent text-[17px] font-semibold text-text transition-colors disabled:bg-surface-2 disabled:text-muted"
-        >
+        <Button key={m} tone="primary" size="lg" block onClick={() => save(m)} disabled={!canSave}>
           {saving === m ? 'Saving…' : `Paid ${m === 'upi' ? 'UPI' : 'cash'}`}
-        </button>
+        </Button>
       ))}
     </div>
   );
@@ -529,24 +522,21 @@ export default function BillScreen() {
           every lowered bottle as price_reason = owner_approved, with the staff
           member's name on the sale. */}
       {needsApproval && !isOwner && (
-        <button
-          onClick={() => setApproved(!approved)} aria-pressed={approved}
-          className={`mb-3 min-h-12 w-full rounded-lg border px-4 py-2 text-left text-[14px] font-medium transition-colors ${
-            approved ? 'border-text bg-surface-2 text-text' : 'border-warn/50 bg-warn/[0.06] text-warn'
-          }`}
+        <Choice
+          selected={approved} onClick={() => setApproved(!approved)}
+          className={`mb-3 w-full ${approved ? '' : 'border-warning-border! bg-warning-bg!'}`}
+          description={approved ? 'Tap to undo' : 'Tap once the owner has said yes'}
         >
-          {approved
-            ? 'Owner approved the lowered price — tap to undo'
-            : 'A price is below normal. Tap to confirm the owner approved it'}
-        </button>
+          {approved ? 'Owner approved the lower price' : 'Price below normal — needs owner approval'}
+        </Choice>
       )}
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <span className={`text-[14px] ${blocker && bottles > 0 ? 'font-medium text-text' : 'text-muted'}`}>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <span className={`min-w-0 text-body-sm ${blocker && bottles > 0 ? 'font-medium text-fg' : 'text-fg-muted'}`}>
           {blocker || `${bottles} bottle${bottles === 1 ? '' : 's'}${declined ? ' · no number' : ''}`
             + (listTotal > total ? ` · ${rupees(listTotal - total)} off` : '')
             + (saleDate !== todayISO() ? ` · dated ${shortDate(`${saleDate}T12:00:00`)}` : '')}
         </span>
-        <span className="text-[24px] font-semibold tabular-nums">{rupees(total)}</span>
+        <span className="font-display text-display font-semibold tabular-nums tracking-[-0.02em]">{rupees(total)}</span>
       </div>
     </>
   );
@@ -555,23 +545,18 @@ export default function BillScreen() {
   // the chosen one removes it. Special prices need no tap — they are the price.
   const offerPicker = billOffers.length > 0 && cart.length > 0 ? (
     <section>
-      <p className={label}>Offers today</p>
-      <div className="flex flex-wrap gap-2">
+      <SectionHeader title="Offers today" />
+      <div className="grid gap-2">
         {billOffers.map((o) => {
           const on = billOfferId === o.id;
           return (
-            <button
-              key={o.id} aria-pressed={on}
+            <Choice
+              key={o.id} selected={on}
               onClick={() => { setBillOfferId(on ? null : o.id); setApproved(false); }}
-              className={`min-h-12 rounded-lg border px-4 py-2 text-left transition-colors ${
-                on ? 'border-text bg-text text-paper' : 'border-line bg-surface text-text hover:bg-surface-2'
-              }`}
+              description={describeOffer(o, o.fragrance_id ? fragranceName(o.fragrance_id) : null)}
             >
-              <span className="block text-[15px] font-semibold">{o.name}</span>
-              <span className={`block text-[13px] ${on ? 'text-paper/80' : 'text-muted'}`}>
-                {describeOffer(o, o.fragrance_id ? fragranceName(o.fragrance_id) : null)}
-              </span>
-            </button>
+              {o.name}
+            </Choice>
           );
         })}
       </div>
@@ -582,80 +567,50 @@ export default function BillScreen() {
   // out: if the customer changes their mind and buys something else, marking
   // that reservation collected would be a lie.
   const reservationBanner = reservation ? (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-accent-line bg-accent-tint px-4 py-3">
-      <span className="text-[14px] text-text">
-        {reservation.name
-          ? <>Reserved: <b className="font-semibold">{reservation.name} {reservation.size}ml</b></>
-          : 'Billing a reservation'}
-        <span className="mt-0.5 block text-[13px] text-muted">
-          Paying for this bill marks it collected.
-        </span>
-      </span>
-      <button onClick={() => setReservation(null)} className={`h-12 shrink-0 px-3 ${secondary}`}>
-        Not this sale
-      </button>
-    </div>
+    <Banner
+      tone="info"
+      title={reservation.name ? `Reserved: ${reservation.name} ${reservation.size} ml` : 'Billing a reservation'}
+      action={<Button size="sm" onClick={() => setReservation(null)}>Not this sale</Button>}
+    >
+      Paying for this bill marks it collected.
+    </Banner>
   ) : null;
 
   // Messages live beside the pay buttons, where the eye and thumb already are.
   // The reservation warning is deliberately separate from the error: the sale it
   // describes has already gone in, so it must not read as "tap Paid again".
   const messages = (flash || error || resvWarn) ? (
-    <div className="mb-3 space-y-2" role="status" aria-live="polite">
-      {error && (
-        <div className="rounded-lg border-2 border-warn bg-warn/10 px-4 py-3" role="alert">
-          <p className="text-[15px] font-semibold text-warn">Not saved</p>
-          <p className="mt-0.5 text-[13px] text-text">{error}</p>
-        </div>
-      )}
-      {flash && (
-        <p className="rounded-lg border border-ok/30 bg-ok/10 px-4 py-3 text-[14px] font-medium tabular-nums text-ok">
-          {flash}
-        </p>
-      )}
-      {resvWarn && (
-        <p className="rounded-lg border border-warn/40 bg-warn/[0.06] px-4 py-3 text-[13px] text-warn">
-          {resvWarn}
-        </p>
-      )}
+    <div className="mb-3 space-y-2" aria-live="polite">
+      {error && <Banner tone="critical" title="Not saved">{error}</Banner>}
+      {flash && <Banner tone="success" title={<span className="tabular-nums">{flash}</span>} />}
+      {resvWarn && <Banner tone="warning" title="Reservation still open">{resvWarn}</Banner>}
     </div>
   ) : null;
 
   const backDate = !showDate ? (
-    <button onClick={() => setShowDate(true)} className={`h-12 w-full px-4 ${secondary}`}>
-      Entering an older sale?
-    </button>
+    <Button tone="quiet" block onClick={() => setShowDate(true)}>Back-date this sale</Button>
   ) : (
-    <div>
-      <label className={label} htmlFor="sale-date">Sale date</label>
-      <div className="flex gap-2">
-        <input
-          id="sale-date" type="date" value={saleDate} max={todayISO()}
-          onChange={(e) => setSaleDate(e.target.value)}
-          className={`min-w-0 flex-1 ${field}`}
-        />
-        {/* The way back: an accidental tap must not leave a sale back-dated. */}
-        <button
-          onClick={() => { setSaleDate(todayISO()); setShowDate(false); }}
-          className={`h-[52px] shrink-0 px-4 ${secondary}`}
-        >
-          Today’s sale
-        </button>
-      </div>
-      {saleDate !== todayISO() && (
-        <p className="mt-2 text-[13px] font-medium text-accent-deep">
-          This bill will be saved as {shortDate(`${saleDate}T12:00:00`)}.
-        </p>
+    <Field
+      label="Sale date"
+      help={saleDate !== todayISO() ? `This bill will be saved as ${shortDate(`${saleDate}T12:00:00`)}.` : 'Pick the day the sale happened.'}
+    >
+      {(p) => (
+        <div className="flex gap-2">
+          <TextInput {...p} type="date" value={saleDate} max={todayISO()}
+            onChange={(e) => setSaleDate(e.target.value)} className="min-w-0 flex-1" />
+          {/* The way back: an accidental tap must not leave a sale back-dated. */}
+          <Button onClick={() => { setSaleDate(todayISO()); setShowDate(false); }}>Today</Button>
+        </div>
       )}
-    </div>
+    </Field>
   );
 
   const fragGrid = (list, desk) => (
-    <div className={`grid gap-2 ${desk ? 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))]' : 'grid-cols-2'}`}>
+    <div className={`grid gap-2 ${desk ? 'grid-cols-[repeat(auto-fill,minmax(160px,1fr))]' : 'grid-cols-2'}`}>
       {list.map((f) => (
         <button
-          key={f.id} onClick={() => addFragrance(f)}
-          className="min-h-12 rounded-lg border border-line bg-surface px-3 py-3.5 text-left text-[15px] font-medium transition-colors hover:border-accent active:bg-surface-2"
+          key={f.id} type="button" onClick={() => addFragrance(f)}
+          className="min-h-12 rounded-control border border-border bg-card px-3 py-2.5 text-left text-body font-medium text-fg transition-colors hover:border-border-input hover:bg-subtle active:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand desk:min-h-11 desk:text-body-sm"
         >
           {f.name}
         </button>
@@ -665,7 +620,9 @@ export default function BillScreen() {
 
   const offerName = (id) => offers.find((o) => o.id === id)?.name;
 
-  const cartLines = cart.map((l, i) => {
+  const stepBtn = 'flex h-12 w-12 items-center justify-center text-title text-fg-secondary transition-colors hover:bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand desk:h-10 desk:w-10';
+
+  const cartLines = cart.map((l) => {
     const rows = priced.filter((r) => r.key === l.key);
     const unit = l.manual ?? String(rows[0]?.price ?? l.listPrice);
     const lineTotal = rows.reduce((s, r) => s + (r.blank ? 0 : r.price), 0);
@@ -674,88 +631,64 @@ export default function BillScreen() {
     const tag = rows.find((r) => r.offer_id)?.offer_id;
     const bad = rows.some((r) => r.blank || r.zeroNotAllowed);
     return (
-    <div key={l.key} className={`p-3.5 ${i < cart.length - 1 ? 'border-b border-line' : ''}`}>
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <span className="min-w-0 text-[16px] font-medium">
-          {l.name}
-          {/* The normal price stays visible, struck, whenever this line is cheaper. */}
-          {lowered && (
-            <span className="block text-[13px] font-normal tabular-nums text-muted">
-              <s>{rupees(l.listPrice)}</s>
-              {tag ? <span className="text-accent-deep"> · {offerName(tag)}</span>
-                : rows.some((r) => r.needsApproval) ? <span className="text-warn"> · typed below normal</span> : null}
-            </span>
-          )}
-          {(l.qty > 1 || mixed) && (
-            <span className="block text-[13px] font-normal tabular-nums text-muted">
-              {mixed
-                ? `${rows.map((r) => rupees(r.price)).join(' + ')} = ${rupees(lineTotal)}`
-                : `${l.qty} × ${rupees(rows[0]?.price)} = ${rupees(lineTotal)}`}
-            </span>
-          )}
-        </span>
-        {/* Bordered so it reads as editable; red when empty so it can't slip through. */}
-        <label className={`flex h-12 shrink-0 items-center rounded-lg border bg-surface pl-3 text-[16px] font-medium tabular-nums transition-colors focus-within:border-accent-deep ${
-          bad ? 'border-warn' : 'border-line'
-        }`}>
-          <span className="text-muted">₹</span>
-          <input
+      <div key={l.key} className="space-y-3 p-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 pt-1">
+            <p className="text-body font-medium">{l.name}</p>
+            {/* The normal price stays visible, struck, whenever this line is cheaper. */}
+            {lowered && (
+              <p className="text-small tabular-nums text-fg-muted">
+                <s>{rupees(l.listPrice)}</s>
+                {tag ? <span className="text-brand-fg"> · {offerName(tag)}</span>
+                  : rows.some((r) => r.needsApproval) ? <span className="text-warning-fg"> · typed below normal</span> : null}
+              </p>
+            )}
+            {(l.qty > 1 || mixed) && (
+              <p className="text-small tabular-nums text-fg-muted">
+                {mixed
+                  ? `${rows.map((r) => rupees(r.price)).join(' + ')} = ${rupees(lineTotal)}`
+                  : `${l.qty} × ${rupees(rows[0]?.price)} = ${rupees(lineTotal)}`}
+              </p>
+            )}
+          </div>
+          {/* Bordered so it reads as editable; red when empty so it can't slip through. */}
+          <TextInput
+            prefix="₹" invalid={bad} className="w-28 shrink-0 font-medium"
             type="tel" inputMode="numeric" value={unit}
             aria-label={`Price for one ${l.name} ${l.size}ml`}
             onChange={(e) => setPrice(l.key, e.target.value.replace(/\D/g, ''))}
-            className="w-[4.5rem] bg-transparent py-3 pl-1 pr-3 outline-none"
           />
-        </label>
-      </div>
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex gap-2">
-          {SIZES.map((s) => (
+        </div>
+        <div className="flex items-center justify-between gap-2">
+          <Segmented
+            label={`Size of ${l.name}`} value={l.size} onChange={(s) => setSize(l.key, s)}
+            options={SIZES.map((s) => [s, `${s} ml`])}
+          />
+          <div className="flex items-center overflow-hidden rounded-control border border-border-input bg-card">
             <button
-              key={s} onClick={() => setSize(l.key, s)} aria-pressed={l.size === s}
-              className={`h-12 rounded-lg border px-4 text-[15px] tabular-nums transition-colors ${
-                l.size === s
-                  ? 'border-text bg-text font-semibold text-paper'
-                  : 'border-line bg-surface font-medium text-text hover:bg-surface-2'
-              }`}
+              type="button" onClick={() => setQty(l.key, l.qty - 1)} className={stepBtn}
+              aria-label={l.qty === 1 ? `Remove ${l.name} from the bill` : `One fewer ${l.name}`}
             >
-              {s}ml
+              −
             </button>
-          ))}
-        </div>
-        <div className="flex items-center">
-          <button
-            onClick={() => setQty(l.key, l.qty - 1)}
-            aria-label={l.qty === 1 ? `Remove ${l.name} from the bill` : `One fewer ${l.name}`}
-            className={`h-12 w-12 text-[20px] leading-none ${secondary}`}
-          >
-            −
-          </button>
-          <span className="w-10 text-center text-[16px] font-semibold tabular-nums" aria-live="polite">
-            {l.qty}
-          </span>
-          <button
-            onClick={() => setQty(l.key, l.qty + 1)}
-            aria-label={`One more ${l.name}`}
-            className={`h-12 w-12 text-[20px] leading-none ${secondary}`}
-          >
-            +
-          </button>
+            <span className="w-8 text-center text-body font-semibold tabular-nums" aria-live="polite">{l.qty}</span>
+            <button type="button" onClick={() => setQty(l.key, l.qty + 1)} className={stepBtn} aria-label={`One more ${l.name}`}>
+              +
+            </button>
+          </div>
         </div>
       </div>
-    </div>
     );
   });
 
   const historyRows = history.slice(0, 6).map((h) => (
-    <div key={h.id} className="flex items-baseline justify-between border-b border-line px-[18px] py-2.5">
-      <span>
-        <span className="block text-[14px] font-medium">{h.fragrance_name}</span>
-        <span className="block text-[13px] tabular-nums text-muted">
-          {h.size_ml}ml · {shortDate(h.sold_at)}
-        </span>
+    <li key={h.id} className="flex items-baseline justify-between gap-3 px-5 py-2.5">
+      <span className="min-w-0">
+        <span className="block truncate text-body-sm font-medium">{h.fragrance_name}</span>
+        <span className="block text-small tabular-nums text-fg-muted">{h.size_ml} ml · {shortDate(h.sold_at)}</span>
       </span>
-      <span className="text-[13px] tabular-nums text-muted">{rupees(h.price)}</span>
-    </div>
+      <span className="text-small tabular-nums text-fg-secondary">{rupees(h.price)}</span>
+    </li>
   ));
 
   // =========================================================================
@@ -765,39 +698,38 @@ export default function BillScreen() {
       {/* Order follows the sale: number, fragrance, what's in the bill, pay.
           The bill sits below the picker so adding a line never moves the grid
           under the thumb. */}
-      {/* At least a screen tall (less the layout's 20px top and 56px bottom
+      {/* At least a screen tall (less the layout's 20px top and 64px bottom
           padding) so a short bill still puts the pay panel at the thumb. */}
       <div className="flex min-h-[calc(100dvh-84px)] flex-col gap-5 desk:hidden">
-        <h1 className="text-[22px] font-semibold tracking-tight">Bill</h1>
+        <PageHeader title="Bill" />
 
         {reservationBanner}
 
         <section className="space-y-3">
           {!phoneDone && !declined && (
             <div>
-              <p className={label}>Phone number</p>
+              <p className="mb-1.5 text-body-sm font-medium">Phone number</p>
               {phoneInput(true)}
             </div>
           )}
 
           {phoneDone && !declined && (
             <button
-              onClick={() => { setEditingPhone(true); setTimeout(() => focusVisible('phone')); }}
-              aria-label={`Change phone number ${phone}`}
-              className="flex min-h-12 w-full items-center justify-between gap-3 rounded-lg border border-accent-line bg-accent-tint px-4 py-3 text-left"
+              type="button" onClick={changeNumber} aria-label={`Change phone number ${phone}`}
+              className="flex min-h-14 w-full items-center gap-3 rounded-card border border-brand/40 bg-brand-subtle px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
             >
-              <span className="min-w-0">
-                <span className="text-[16px] font-semibold text-accent-deep">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-body font-semibold text-brand-fg">
                   {customer?.name || name || 'New customer'}
+                  <span className="font-normal tabular-nums text-fg-secondary"> · {phoneText(phone)}</span>
                 </span>
-                <span className="text-[14px] tabular-nums text-muted"> · {phone}</span>
                 {lastBuy && (
-                  <span className="mt-0.5 block text-[13px] text-muted">
-                    Last bought {lastBuy.fragrance_name} {lastBuy.size_ml}ml, {shortDate(lastBuy.sold_at)}
+                  <span className="block truncate text-small text-fg-muted">
+                    Last bought {lastBuy.fragrance_name} {lastBuy.size_ml} ml, {shortDate(lastBuy.sold_at)}
                   </span>
                 )}
               </span>
-              <span className="shrink-0 text-[14px] font-medium text-text">Change</span>
+              <span className="shrink-0 text-body-sm font-semibold text-fg">Change</span>
             </button>
           )}
 
@@ -808,10 +740,10 @@ export default function BillScreen() {
 
         <section>
           <div className="mb-3">{searchInput}</div>
-          {!searching && <p className={label}>Top sellers</p>}
+          {!searching && <SectionHeader title="Top sellers" />}
           {fragGrid(searching ? matches : topList, false)}
           {searching && matches.length === 0 && (
-            <p className="text-[14px] text-muted">No fragrance matches that.</p>
+            <p className="py-2 text-body-sm text-fg-muted">No fragrance matches “{query.trim()}”.</p>
           )}
         </section>
 
@@ -819,8 +751,8 @@ export default function BillScreen() {
 
         {cart.length > 0 && (
           <section>
-            <p className={label}>In this bill</p>
-            <div className="rounded-xl border border-line bg-surface">{cartLines}</div>
+            <SectionHeader title="In this bill" count={bottles} />
+            <div className="divide-y divide-border rounded-card border border-border bg-card">{cartLines}</div>
           </section>
         )}
 
@@ -828,7 +760,7 @@ export default function BillScreen() {
 
         {/* Sticky, not fixed: it keeps its own space at the end of the column,
             so nothing can end up hidden underneath it. */}
-        <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] z-10 -mx-4 mt-auto border-t border-line bg-surface px-4 pb-4 pt-3">
+        <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] z-10 -mx-4 mt-auto border-t border-border bg-card px-4 pb-4 pt-3">
           {messages}
           {bottles > 0 ? (
             <>
@@ -836,7 +768,7 @@ export default function BillScreen() {
               {payButtons}
             </>
           ) : (
-            !messages && <p className="py-1 text-center text-[14px] text-muted">{blocker}</p>
+            !messages && <p className="py-1 text-center text-body-sm text-fg-muted">{blocker}</p>
           )}
         </div>
       </div>
@@ -846,24 +778,24 @@ export default function BillScreen() {
 
         {/* --- fragrance picker --- */}
         <div className="min-w-0 flex-1 overflow-y-auto p-6">
-          <h1 className="sr-only">Bill</h1>
-          <div className="mb-4">{searchInput}</div>
+          <div className="mb-4"><PageHeader title="Bill" /></div>
+          <div className="mb-5">{searchInput}</div>
 
           {searching ? (
             <>
-              <p className={label}>Matches</p>
+              <SectionHeader title="Matches" count={matches.length} />
               {fragGrid(matches, true)}
               {matches.length === 0 && (
-                <p className="text-[14px] text-muted">No fragrance matches that.</p>
+                <p className="py-2 text-body-sm text-fg-muted">No fragrance matches “{query.trim()}”.</p>
               )}
             </>
           ) : (
             <>
-              <p className={label}>Top sellers</p>
-              <div className="mb-5">{fragGrid(topList, true)}</div>
+              <SectionHeader title="Top sellers" />
+              <div className="mb-6">{fragGrid(topList, true)}</div>
               {restList.length > 0 && (
                 <>
-                  <p className={label}>All fragrances</p>
+                  <SectionHeader title="All fragrances" count={restList.length} />
                   {fragGrid(restList, true)}
                 </>
               )}
@@ -872,21 +804,20 @@ export default function BillScreen() {
         </div>
 
         {/* --- customer --- */}
-        <div className="w-[308px] shrink-0 overflow-y-auto border-l border-line py-6">
-          <div className="space-y-2.5 px-[18px]">
-            <p className="text-[11px] uppercase tracking-[0.14em] text-muted">Customer</p>
+        <div className="w-[308px] shrink-0 overflow-y-auto border-l border-border py-6">
+          <div className="space-y-3 px-5">
+            <SectionHeader title="Customer" />
 
             {phoneDone && !declined ? (
               <button
-                onClick={() => { setEditingPhone(true); setTimeout(() => focusVisible('phone')); }}
-                aria-label={`Change phone number ${phone}`}
-                className="w-full rounded-lg border border-accent-line bg-accent-tint p-3.5 text-left"
+                type="button" onClick={changeNumber} aria-label={`Change phone number ${phone}`}
+                className="w-full rounded-card border border-brand/40 bg-brand-subtle p-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               >
                 <span className="flex items-baseline justify-between gap-2">
-                  <span className="text-[27px] font-medium tabular-nums tracking-[0.02em]">{phone}</span>
-                  <span className="text-[13px] font-medium text-text">Change</span>
+                  <span className="font-display text-title font-semibold tabular-nums">{phoneText(phone)}</span>
+                  <span className="text-small font-semibold text-fg">Change</span>
                 </span>
-                <span className="mt-1 block text-[15px] font-semibold text-accent-deep">
+                <span className="mt-0.5 block truncate text-body-sm font-semibold text-brand-fg">
                   {customer?.name || name || 'New customer'}
                 </span>
               </button>
@@ -900,43 +831,41 @@ export default function BillScreen() {
           </div>
 
           {history.length > 0 && !declined && (
-            <>
-              <p className="mb-2 mt-6 px-[18px] text-[11px] uppercase tracking-[0.14em] text-muted">
-                Bought before
-              </p>
-              <div className="border-t border-line">{historyRows}</div>
-              <p className="px-[18px] py-3 text-[13px] tabular-nums text-muted">
+            <div className="mt-6">
+              <div className="px-5"><SectionHeader title="Bought before" /></div>
+              <ul className="divide-y divide-border border-y border-border">{historyRows}</ul>
+              <p className="px-5 py-3 text-small tabular-nums text-fg-muted">
                 {visits} visit{visits === 1 ? '' : 's'} · {rupees(spend)} total
               </p>
-            </>
+            </div>
           )}
 
           {phoneDone && !declined && history.length === 0 && (
-            <p className="mt-6 px-[18px] text-[13px] text-muted">First time here.</p>
+            <p className="mt-6 px-5 text-small text-fg-muted">First visit — no purchases yet.</p>
           )}
         </div>
 
         {/* --- bill --- */}
-        <div className="flex w-[392px] shrink-0 flex-col border-l border-line bg-surface">
-          <div className="flex items-baseline justify-between border-b border-line px-[18px] pb-3.5 pt-6">
-            <span className="text-[17px] font-semibold">This bill</span>
-            <span className="text-[13px] tabular-nums text-muted">
-              {bottles > 0 ? `${bottles} bottle${bottles === 1 ? '' : 's'}` : 'empty'}
+        <div className="flex w-[400px] shrink-0 flex-col border-l border-border bg-card">
+          <div className="flex min-h-[72px] items-end justify-between border-b border-border px-5 pb-3.5">
+            <span className="text-title font-semibold">This bill</span>
+            <span className="text-small tabular-nums text-fg-muted">
+              {bottles > 0 ? `${bottles} bottle${bottles === 1 ? '' : 's'}` : 'Empty'}
             </span>
           </div>
 
           <div className="min-h-0 flex-1 overflow-y-auto">
-            {reservationBanner && <div className="p-3.5 pb-0">{reservationBanner}</div>}
-            {offerPicker && <div className="p-3.5 pb-1">{offerPicker}</div>}
-            {cart.length > 0 ? cartLines : (
-              <p className="px-[18px] py-8 text-center text-[14px] text-muted">
-                Tap a fragrance to start.
-              </p>
+            {reservationBanner && <div className="p-4 pb-0">{reservationBanner}</div>}
+            {offerPicker && <div className="p-4 pb-1">{offerPicker}</div>}
+            {cart.length > 0 ? (
+              <div className="divide-y divide-border border-b border-border">{cartLines}</div>
+            ) : (
+              <EmptyState title="No bottles yet">Tap a fragrance on the left to add it.</EmptyState>
             )}
-            <div className="p-[18px]">{backDate}</div>
+            <div className="p-4">{backDate}</div>
           </div>
 
-          <div className="border-t border-line px-[18px] pb-5 pt-4">
+          <div className="border-t border-border px-5 pb-5 pt-4">
             {messages}
             {billSummary}
             {payButtons}
