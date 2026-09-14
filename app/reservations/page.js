@@ -12,55 +12,55 @@
 // stock and a customer not turning up are not the same apology. "Entered by
 // mistake" sends nothing at all.
 //
-// Two layouts, same as the other screens: list plus bottom sheet on a phone,
-// table plus side panel at 1120px and up.
+// List on a phone, table on desktop; details, cancel and add open in a Sheet
+// (bottom sheet on phone, dialog on desktop). Built from components/ui.js.
 
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase, cleanPhone, isValidPhone, DEFAULT_PRICES, SIZES } from '../../lib/supabase';
-
-const VIEWS = [
-  ['open', 'Open'],
-  ['requested', 'Requested'],
-  ['confirmed', 'Confirmed'],
-  ['all', 'All'],
-];
+import {
+  Badge, Banner, Button, Card, Choice, EmptyState, Field, List, ListRow, PageHeader,
+  Segmented, Select, Sheet, TextArea, TextInput,
+} from '../../components/ui';
+import { IconPlus } from '../../components/icons';
 
 // The reason decides the message, and whether one can be sent at all.
 //   template — must go as an approved template, because by the time this is
 //              used the 24-hour window has closed.
 //   silent   — no message, ever.
 const CANCEL_REASONS = [
-  ['out_of_stock', 'Out of stock', 'We cannot make it right now', 'text'],
-  ['didnt_collect', 'Did not collect', 'Confirmed but never turned up', 'template'],
+  ['out_of_stock', 'Out of stock', 'We can’t make it right now', 'text'],
+  ['didnt_collect', 'Didn’t collect', 'Confirmed but never came in', 'template'],
   ['customer_cancelled', 'Customer cancelled', 'They asked us to', 'text'],
-  ['mistake', 'Entered by mistake', 'No message will be sent', 'silent'],
+  ['mistake', 'Entered by mistake', 'No message is sent', 'silent'],
 ];
 
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
+const phoneText = (p) => (p && p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : p || '');
+const isOpen = (r) => r.status === 'requested' || r.status === 'confirmed';
 
 function ago(iso) {
   const mins = Math.floor((Date.now() - new Date(iso)) / 60000);
   if (mins < 1) return 'just now';
   if (mins < 60) return `${mins} min ago`;
   const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs} hour${hrs === 1 ? '' : 's'} ago`;
+  if (hrs < 24) return `${hrs} hr ago`;
   const days = Math.floor(hrs / 24);
   if (days === 1) return 'yesterday';
   return `${days} days ago`;
 }
 
-const STATUS_STYLE = {
-  requested: 'border-accent-line bg-accent-tint text-accent-deep',
-  confirmed: 'border-ok/30 bg-ok/10 text-ok',
-  collected: 'border-line bg-surface-2 text-muted',
-  cancelled: 'border-warn/30 bg-warn/10 text-warn',
+const STATUS = {
+  requested: ['brand', 'Requested'],
+  confirmed: ['success', 'Confirmed'],
+  collected: ['neutral', 'Collected'],
+  cancelled: ['neutral', 'Cancelled'],
 };
-const STATUS_LABEL = {
-  requested: 'Requested', confirmed: 'Confirmed',
-  collected: 'Collected', cancelled: 'Cancelled',
+const StatusBadge = ({ status }) => {
+  const [tone, text] = STATUS[status] || ['neutral', status];
+  return <Badge tone={tone}>{text}</Badge>;
 };
 
 // A reply window is open for 24 hours after the customer's last inbound message.
@@ -73,6 +73,7 @@ export default function ReservationsPage() {
   const [rows, setRows] = useState([]);
   const [meta, setMeta] = useState({});        // reservation id -> fragrance_id, customer_id
   const [frs, setFrs] = useState([]);
+  const [oil, setOil] = useState({});          // fragrance id -> ml left (estimate)
   const [convs, setConvs] = useState({});      // phone -> last_inbound_at
   const [visits, setVisits] = useState({});    // phone -> distinct bills
   const [view, setView] = useState('open');
@@ -83,27 +84,23 @@ export default function ReservationsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [resv, base, fragRes, convRes, salesRes] = await Promise.all([
+    const [resv, base, fragRes, oilRes, convRes, salesRes] = await Promise.all([
       supabase.from('v_reservations').select('*').order('created_at', { ascending: false }),
       supabase.from('reservations').select('id,fragrance_id,customer_id'),
-      supabase.from('fragrances').select('id,name,price_50,price_100').eq('active', true).order('name'),
+      supabase.from('fragrances').select('id,name,price_50,price_100,oil_pct').eq('active', true).order('name'),
+      supabase.from('v_oil_status').select('id,oil_ml'),
       supabase.from('wa_conversations').select('phone,last_inbound_at'),
       supabase.from('v_sales_enriched').select('customer_phone,bill_id,was_reversed,is_reversal'),
     ]);
 
-    if (resv.error) setError(resv.error.message);
+    setError(resv.error ? 'Reservations could not be loaded. Check the connection and try again.' : '');
     setRows(resv.data || []);
-
-    const m = {};
-    (base.data || []).forEach((r) => { m[r.id] = r; });
-    setMeta(m);
+    setMeta(Object.fromEntries((base.data || []).map((r) => [r.id, r])));
     setFrs(fragRes.data || []);
+    setOil(Object.fromEntries((oilRes.data || []).map((o) => [o.id, Number(o.oil_ml) || 0])));
+    setConvs(Object.fromEntries((convRes.data || []).map((x) => [x.phone, x.last_inbound_at])));
 
-    const c = {};
-    (convRes.data || []).forEach((x) => { c[x.phone] = x.last_inbound_at; });
-    setConvs(c);
-
-    // Distinct bills per phone — "bought before, 3 times" in the panel.
+    // Distinct bills per phone — "bought before, 3 times" in the details.
     const seen = {};
     (salesRes.data || []).forEach((s) => {
       if (s.is_reversal || s.was_reversed || !s.customer_phone) return;
@@ -116,307 +113,149 @@ export default function ReservationsPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const counts = useMemo(() => ({
-    open: rows.filter((r) => r.status === 'requested' || r.status === 'confirmed').length,
-    requested: rows.filter((r) => r.status === 'requested').length,
-    confirmed: rows.filter((r) => r.status === 'confirmed').length,
-    all: rows.length,
-  }), [rows]);
+  const openCount = rows.filter(isOpen).length;
 
+  // Open: requests waiting on the shop first, then confirmed, newest first within.
   const shown = useMemo(() => {
-    if (view === 'open') return rows.filter((r) => r.status === 'requested' || r.status === 'confirmed');
-    if (view === 'all') return rows;
-    return rows.filter((r) => r.status === view);
+    if (view === 'open') {
+      return rows.filter(isOpen).sort((a, b) =>
+        (a.status === 'requested' ? 0 : 1) - (b.status === 'requested' ? 0 : 1));
+    }
+    if (view === 'closed') return rows.filter((r) => !isOpen(r));
+    return rows;
   }, [rows, view]);
 
   const open = openId ? rows.find((r) => r.id === openId) || null : null;
 
   function priceOf(row) {
-    const fid = meta[row.id]?.fragrance_id;
-    const f = frs.find((x) => x.id === fid);
+    const f = frs.find((x) => x.id === meta[row.id]?.fragrance_id);
     const p = f ? (row.size_ml === 50 ? f.price_50 : f.price_100) : null;
     return p ?? DEFAULT_PRICES[row.size_ml] ?? 0;
   }
 
   const totals = useMemo(() => {
     const collected = rows.filter((r) => r.status === 'collected').length;
-    const cancelled = rows.filter((r) => r.status === 'cancelled').length;
-    const closed = collected + cancelled;
-    return { collected, cancelled, rate: closed ? Math.round((collected / closed) * 100) : null };
+    const closed = rows.filter((r) => !isOpen(r)).length;
+    return { collected, closed, rate: closed ? Math.round((collected / closed) * 100) : null };
   }, [rows]);
 
-  function pick(row) { setMode(null); setOpenId(row.id); }
+  const close = () => { setOpenId(null); setMode(null); };
+  const changed = () => { close(); load(); };
+  const addNew = () => { setOpenId(null); setMode('add'); };
 
-  /* ---- shared bits ---------------------------------------------------- */
+  const fid = open ? meta[open.id]?.fragrance_id : null;
+  const need = open ? (open.size_ml * (frs.find((f) => f.id === fid)?.oil_pct || 0)) / 100 : 0;
 
-  const errorBox = error ? (
-    <p className="rounded-lg border border-warn bg-warn/10 px-4 py-3 text-[14px] text-warn">{error}</p>
-  ) : null;
-
-  const segmented = VIEWS.map(([k, label]) => (
-    <button
-      key={k} onClick={() => setView(k)}
-      aria-pressed={view === k}
-      className={`flex min-h-12 flex-col items-center justify-center rounded-md px-1 py-1.5 text-[13px] leading-tight transition-colors desk:flex-row desk:gap-1 desk:px-5 desk:text-[14px] ${
-        view === k
-          ? 'border border-line bg-surface font-semibold'
-          : 'font-medium text-muted hover:text-text'
-      }`}
-    >
-      {/* Stacked on the phone: four "Label · n" pairs do not fit one line at
-          375px, and a label that wraps mid-word reads as broken. */}
-      <span>{label}</span>
-      <span className="tabular-nums"><span className="hidden desk:inline">· </span>{counts[k]}</span>
-    </button>
-  ));
-
-  const addButton = (
-    <button
-      onClick={() => { setOpenId(null); setMode('add'); }}
-      className="rounded-lg border border-line bg-surface px-4 py-2.5 text-[14px] font-semibold transition-colors hover:border-accent hover:bg-surface-2"
-    >
-      Add manually
-    </button>
-  );
-
-  const footNote = (
-    <p className="mt-4 text-[13px] leading-relaxed text-muted">
-      Reserving does not hold stock. Nothing is deducted until the bottle is
-      actually billed at the counter.
-      {totals.rate !== null && (
-        <>
-          {' '}
-          <span className="tabular-nums">
-            {rows.length} reservations · {totals.collected} collected ·{' '}
-            {totals.cancelled} cancelled ·{' '}
-          </span>
-          <b className="text-text tabular-nums">{totals.rate}% turn into sales</b>
-        </>
-      )}
-    </p>
-  );
-
-  const statusPill = (s) => (
-    <span className={`rounded border px-2 py-0.5 text-[12px] font-medium ${STATUS_STYLE[s] || ''}`}>
-      {STATUS_LABEL[s] || s}
-    </span>
-  );
-
-  const panelProps = {
-    row: open, price: open ? priceOf(open) : 0,
-    fragranceId: open ? meta[open.id]?.fragrance_id : null,
-    visits: open ? (visits[open.phone] || 0) : 0,
-    canMessage: open ? windowOpen(convs[open.phone]) : false,
-    onClose: () => { setOpenId(null); setMode(null); },
-    onChanged: () => { setOpenId(null); setMode(null); load(); },
-    onCancelClick: () => setMode('cancel'),
-    cancelling: mode === 'cancel',
-    onBackFromCancel: () => setMode(null),
-  };
-
-  const addProps = {
-    fragrances: frs,
-    onClose: () => setMode(null),
-    onCreated: () => { setMode(null); load(); },
-  };
-
-  const emptyText = loading ? 'Loading…'
-    : view === 'open' ? 'Nothing open.'
-    : 'Nothing here.';
-
-  // =========================================================================
   return (
-    <>
-      {/* ================= phone ======================================== */}
-      <div className="space-y-4 desk:hidden">
-        <header className="flex items-center justify-between gap-3">
-          <h1 className="text-[22px] font-semibold tracking-tight">Reservations</h1>
-          <button
-            onClick={() => { setOpenId(null); setMode('add'); }}
-            className="h-12 shrink-0 rounded-lg border border-line bg-surface px-4 text-[15px] font-medium transition-colors hover:bg-surface-2"
-          >
-            Add manually
-          </button>
-        </header>
+    <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
+      <div className="space-y-5 desk:mx-auto desk:max-w-5xl">
+        <PageHeader
+          title="Reservations"
+          actions={<Button tone="primary" icon={IconPlus} onClick={addNew}>New<span className="hidden desk:inline">&nbsp;reservation</span></Button>}
+        />
 
-        {errorBox}
+        {error && (
+          <Banner tone="critical" title="Couldn’t load reservations" action={<Button size="sm" onClick={load}>Retry</Button>}>{error}</Banner>
+        )}
 
-        <div
-          className="grid gap-1 rounded-lg bg-surface-2 p-1"
-          style={{ gridTemplateColumns: `repeat(${VIEWS.length}, minmax(0, 1fr))` }}
-        >
-          {segmented}
-        </div>
+        <Segmented
+          label="Show" className="w-full desk:w-auto" value={view} onChange={setView}
+          options={[['open', `Open · ${openCount}`], ['closed', 'Closed'], ['all', 'All']]}
+        />
 
-        <div className="rounded-lg border border-line bg-surface">
-          {shown.length === 0 && (
-            <p className="p-5 text-center text-[14px] text-muted">{emptyText}</p>
-          )}
-          {shown.map((r, i) => (
-            <button
-              key={r.id} onClick={() => pick(r)}
-              className={`flex w-full items-start justify-between gap-3 p-3.5 text-left ${
-                i < shown.length - 1 ? 'border-b border-line' : ''
-              } ${r.status === 'collected' || r.status === 'cancelled' ? 'opacity-55' : ''}`}
-            >
-              <span className="min-w-0">
-                <span className="block text-[15px] font-medium">
-                  {r.customer_name || r.phone}
-                </span>
-                <span className="mt-0.5 block truncate text-[13px] text-muted">
-                  {r.fragrance_name} · {r.size_ml}ml
-                </span>
-                {r.can_make === false && r.status !== 'collected' && r.status !== 'cancelled' && (
-                  <span className="mt-0.5 block text-[12px] text-warn">
-                    Might not be able to make this
-                  </span>
-                )}
-                <span className="mt-1 block text-[12px] tabular-nums text-muted">
-                  {ago(r.created_at)}
-                </span>
-              </span>
-              <span className="flex shrink-0 flex-col items-end gap-1">
-                {statusPill(r.status)}
-                <span className="text-[15px] font-semibold tabular-nums">{rupees(priceOf(r))}</span>
-              </span>
-            </button>
-          ))}
-        </div>
+        {shown.length === 0 ? (
+          <Card padded={false}>
+            {loading
+              ? <p role="status" className="py-10 text-center text-body-sm text-fg-muted">Loading…</p>
+              : view === 'open'
+                ? <EmptyState title="No open reservations" action={<Button icon={IconPlus} onClick={addNew}>New reservation</Button>}>
+                    Requests from WhatsApp land here. Add one yourself when a customer calls or asks at the counter.
+                  </EmptyState>
+                : <EmptyState title="Nothing here yet" />}
+          </Card>
+        ) : (
+          <>
+            {/* phone */}
+            <List className="desk:hidden">
+              {shown.map((r) => (
+                <ListRow
+                  key={r.id} onClick={() => { setMode(null); setOpenId(r.id); }}
+                  title={r.customer_name || phoneText(r.phone)}
+                  subtitle={`${r.fragrance_name} · ${r.size_ml} ml · ${ago(r.created_at)}`}
+                  trailing={
+                    <span className="flex flex-col items-end gap-1">
+                      <span className={`text-body-sm font-semibold tabular-nums ${isOpen(r) ? '' : 'text-fg-muted'}`}>{rupees(priceOf(r))}</span>
+                      {r.can_make === false && isOpen(r) ? <Badge tone="warning">Low oil</Badge> : <StatusBadge status={r.status} />}
+                    </span>
+                  }
+                />
+              ))}
+            </List>
 
-        {footNote}
-
-        {mode === 'add' && <AddReservation {...addProps} variant="sheet" />}
-        {open && mode !== 'add' && <DetailPanel {...panelProps} variant="sheet" />}
-      </div>
-
-      {/* ================= desktop ====================================== */}
-      <div className="hidden h-screen desk:flex">
-        <div className="min-w-0 flex-1 overflow-y-auto p-6">
-          <div className="mb-4 flex items-center justify-between">
-            <h1 className="text-[23px] font-semibold tracking-[-0.02em]">Reservations</h1>
-            {addButton}
-          </div>
-
-          {errorBox && <div className="mb-4">{errorBox}</div>}
-
-          <div className="mb-3.5 inline-grid grid-flow-col gap-1 rounded-lg bg-surface-2 p-1">
-            {segmented}
-          </div>
-
-          <div className="overflow-hidden rounded-lg border border-line bg-surface">
-            {shown.length === 0 ? (
-              <p className="p-6 text-center text-[14px] text-muted">{emptyText}</p>
-            ) : (
-              <table className="w-full border-collapse">
+            {/* desktop */}
+            <Card padded={false} className="hidden overflow-hidden desk:block">
+              <table className="w-full border-collapse text-body-sm">
                 <thead>
-                  <tr>
-                    {[['Customer', 'w-[24%]'], ['Wants', 'w-[28%]'], ['Status', ''], ['Asked', '']].map(([h, w]) => (
-                      <th key={h} className={`${w} border-b border-line bg-paper px-3.5 py-2.5 text-left text-[11px] font-medium uppercase tracking-[0.14em] text-muted`}>
-                        {h}
-                      </th>
-                    ))}
-                    <th className="border-b border-line bg-paper px-3.5 py-2.5 text-right text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
-                      Value
-                    </th>
+                  <tr className="border-b border-border bg-subtle/60 text-left text-small font-medium text-fg-secondary">
+                    <th className="w-[26%] px-4 py-2.5 font-medium">Customer</th>
+                    <th className="w-[30%] px-4 py-2.5 font-medium">Wants</th>
+                    <th className="px-4 py-2.5 font-medium">Status</th>
+                    <th className="px-4 py-2.5 font-medium">Asked</th>
+                    <th className="px-4 py-2.5 text-right font-medium">Value</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {shown.map((r) => {
-                    const dim = r.status === 'collected' || r.status === 'cancelled';
-                    return (
-                      <tr
-                        key={r.id} onClick={() => pick(r)}
-                        className={`cursor-pointer border-b border-line last:border-b-0 ${
-                          openId === r.id ? 'bg-accent-tint' : 'hover:bg-surface-2'
-                        } ${dim ? 'opacity-55' : ''}`}
-                      >
-                        <td className="px-3.5 py-3">
-                          <div className="text-[15px] font-medium">{r.customer_name || r.phone}</div>
-                          <div className="text-[12px] tabular-nums text-muted">
-                            {r.customer_name ? r.phone : 'no name'}
-                          </div>
-                        </td>
-                        <td className="px-3.5 py-3">
-                          <div className="text-[15px]">
-                            {r.fragrance_name} <span className="text-muted">· {r.size_ml}ml</span>
-                          </div>
-                          {r.can_make === false && !dim && (
-                            <div className="mt-0.5 text-[12px] text-warn">
-                              Might not be able to make this
-                            </div>
-                          )}
-                        </td>
-                        <td className="px-3.5 py-3">{statusPill(r.status)}</td>
-                        <td className="px-3.5 py-3 text-[14px] tabular-nums text-muted">
-                          {ago(r.created_at)}
-                        </td>
-                        <td className={`px-3.5 py-3 text-right text-[15px] font-semibold tabular-nums ${
-                          dim ? 'text-muted' : ''
-                        }`}>
-                          {rupees(priceOf(r))}
-                        </td>
-                      </tr>
-                    );
-                  })}
+                <tbody className="divide-y divide-border">
+                  {shown.map((r) => (
+                    <tr
+                      key={r.id} tabIndex={0}
+                      onClick={() => { setMode(null); setOpenId(r.id); }}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { setMode(null); setOpenId(r.id); } }}
+                      className="cursor-pointer outline-none transition-colors hover:bg-subtle focus-visible:bg-subtle"
+                    >
+                      <td className="px-4 py-3">
+                        <div className="font-medium">{r.customer_name || phoneText(r.phone)}</div>
+                        <div className="text-small text-fg-muted tabular-nums">{r.customer_name ? phoneText(r.phone) : 'No name'}</div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <div>{r.fragrance_name} <span className="text-fg-muted">· {r.size_ml} ml</span></div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className="flex flex-wrap gap-1.5">
+                          <StatusBadge status={r.status} />
+                          {r.can_make === false && isOpen(r) && <Badge tone="warning">Low oil</Badge>}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-fg-muted tabular-nums">{ago(r.created_at)}</td>
+                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${isOpen(r) ? '' : 'text-fg-muted'}`}>
+                        {rupees(priceOf(r))}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
-            )}
-          </div>
-
-          {footNote}
-        </div>
-
-        {mode === 'add' && <AddReservation {...addProps} variant="panel" />}
-        {open && mode !== 'add' && <DetailPanel {...panelProps} variant="panel" />}
-        {!open && mode !== 'add' && (
-          <div className="w-[372px] shrink-0 border-l border-line bg-surface px-5 py-6">
-            <div className="rounded-lg border border-line bg-paper px-4 py-5">
-              <p className="mb-1.5 text-[15px] font-semibold">
-                {counts.requested > 0
-                  ? `${counts.requested} waiting on you`
-                  : counts.open > 0 ? `${counts.open} open` : 'Nothing selected'}
-              </p>
-              <p className="text-[14px] leading-relaxed text-muted">
-                {counts.requested > 0
-                  ? 'Pick one to confirm it, bill it, or cancel it.'
-                  : 'Pick a reservation to see its details.'}
-              </p>
-            </div>
-          </div>
+            </Card>
+          </>
         )}
-      </div>
-    </>
-  );
-}
 
-/* ------------------------------------------------------------- shell ---- */
-
-function Shell({ variant, children, onClose }) {
-  if (variant === 'panel') {
-    return (
-      <div className="w-[372px] shrink-0 overflow-y-auto border-l border-line bg-surface px-5 py-6">
-        {children}
+        <p className="text-small text-fg-muted">
+          Reserving doesn’t hold stock — nothing is deducted until the bottle is billed.
+          {totals.rate !== null && (
+            <span className="tabular-nums"> {totals.collected} of {totals.closed} closed reservations became sales ({totals.rate}%).</span>
+          )}
+        </p>
       </div>
-    );
-  }
-  return (
-    <div className="fixed inset-0 z-30 flex items-end bg-text/40" onClick={onClose}>
-      <div
-        className="mx-auto max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl border-t border-line bg-surface px-4 pb-6 pt-3 md:max-w-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mx-auto mb-4 h-1 w-9 rounded-full bg-line" />
-        {children}
-      </div>
-    </div>
-  );
-}
 
-function Stat({ label, value, last }) {
-  return (
-    <div className={`flex items-baseline justify-between py-2.5 ${last ? '' : 'border-b border-line'}`}>
-      <span className="text-[14px] text-muted">{label}</span>
-      <span className="text-[14px] font-medium tabular-nums">{value}</span>
+      {mode === 'add' && <AddReservation fragrances={frs} onClose={close} onCreated={changed} />}
+      {open && mode !== 'add' && (
+        <DetailSheet
+          row={open} price={priceOf(open)} fragranceId={fid}
+          visits={visits[open.phone] || 0} canMessage={windowOpen(convs[open.phone])}
+          oilLeft={fid != null ? oil[fid] : null} oilNeeded={need}
+          cancelling={mode === 'cancel'}
+          onClose={close} onChanged={changed}
+          onCancelClick={() => setMode('cancel')} onBackFromCancel={() => setMode(null)}
+        />
+      )}
     </div>
   );
 }
@@ -434,20 +273,30 @@ async function sendMessage(payload) {
   return json;
 }
 
-/* -------------------------------------------------------- detail panel -- */
+// Label and value on one line, divided like a list.
+function Detail({ label, value }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4 py-2.5">
+      <dt className="text-body-sm text-fg-muted">{label}</dt>
+      <dd className="text-body-sm font-medium tabular-nums">{value}</dd>
+    </div>
+  );
+}
 
-function DetailPanel({
-  row, price, fragranceId, visits, canMessage, variant,
+/* ------------------------------------------------------------ details ---- */
+
+function DetailSheet({
+  row, price, fragranceId, visits, canMessage, oilLeft, oilNeeded,
   onClose, onChanged, onCancelClick, cancelling, onBackFromCancel,
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState('');
-  const [editing, setEditing] = useState(false);
 
-  const openStatus = row.status === 'requested' || row.status === 'confirmed';
+  const openStatus = isOpen(row);
   const rule = CANCEL_REASONS.find(([k]) => k === reason)?.[3];
+  const who = row.customer_name || phoneText(row.phone);
 
   const defaultMessage = useMemo(() => {
     const name = firstName(row.customer_name);
@@ -463,7 +312,7 @@ function DetailPanel({
     return '';
   }, [reason, row]);
 
-  useEffect(() => { setDraft(defaultMessage); setEditing(false); }, [defaultMessage]);
+  useEffect(() => { setDraft(defaultMessage); }, [defaultMessage]);
 
   async function setStatus(status, extra = {}) {
     const { data: auth } = await supabase.auth.getUser();
@@ -472,6 +321,8 @@ function DetailPanel({
       .eq('id', row.id);
     if (error) throw error;
   }
+
+  const plain = (e) => (/fetch|network/i.test(e.message || '') ? 'No internet connection. Nothing changed — try again.' : e.message);
 
   async function confirm() {
     setBusy(true); setErr('');
@@ -486,10 +337,10 @@ function DetailPanel({
             text: `Hi ${firstName(row.customer_name)}, your ${row.fragrance_name} ${row.size_ml}ml is `
                 + `reserved and will be ready at the shop. ${rupees(price)}, nothing to pay now.`,
           });
-        } catch (e) { setErr(`Confirmed, but the message failed: ${e.message}`); }
+        } catch (e) { setErr(`Confirmed, but the message didn’t send: ${e.message}`); }
       }
       onChanged();
-    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e) { setErr(plain(e)); } finally { setBusy(false); }
   }
 
   async function doCancel(withMessage) {
@@ -513,7 +364,7 @@ function DetailPanel({
         note: [row.note, `cancelled: ${reason.replace(/_/g, ' ')}`].filter(Boolean).join(' · '),
       });
       onChanged();
-    } catch (e) { setErr(e.message); } finally { setBusy(false); }
+    } catch (e) { setErr(plain(e)); } finally { setBusy(false); }
   }
 
   function billItNow() {
@@ -526,191 +377,135 @@ function DetailPanel({
     window.location.href = `/?${q.toString()}`;
   }
 
-  /* ---- cancel sub-view ---- */
+  const summary = `${row.fragrance_name} · ${row.size_ml} ml · ${rupees(price)}`;
+
+  /* ---- cancel ---- */
   if (cancelling) {
+    const canSend = rule === 'template' || (rule === 'text' && canMessage);
     return (
-      <Shell variant={variant} onClose={onBackFromCancel}>
-        <div className="mb-1 flex items-baseline justify-between gap-3">
-          <span className="text-[19px] font-semibold">Cancel reservation</span>
-          <button onClick={onBackFromCancel} className="text-[18px] leading-none text-muted hover:text-text">×</button>
-        </div>
-        <p className="mb-5 text-[13px] tabular-nums text-muted">
-          {row.customer_name || row.phone} · {row.fragrance_name} {row.size_ml}ml · {rupees(price)}
-        </p>
-
-        {err && <p className="mb-3 text-[13px] text-warn">{err}</p>}
-
-        <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Why?</p>
-        <div className="mb-5 space-y-2">
-          {CANCEL_REASONS.map(([k, label, hint]) => (
-            <button
-              key={k} onClick={() => setReason(k)}
-              className={`w-full rounded-lg border px-3.5 py-3 text-left transition-colors ${
-                reason === k ? 'border-accent bg-accent-tint' : 'border-line bg-paper hover:bg-surface-2'
-              }`}
-            >
-              <span className="block text-[15px] font-medium">{label}</span>
-              <span className="mt-0.5 block text-[12px] text-muted">{hint}</span>
-            </button>
-          ))}
-        </div>
-
-        {reason && rule === 'text' && (
-          <>
-            <div className="mb-2 flex items-baseline justify-between">
-              <span className="text-[11px] uppercase tracking-[0.14em] text-muted">Message they will get</span>
-              {canMessage && (
-                <button onClick={() => setEditing(!editing)} className="text-[13px] font-semibold text-accent-deep">
-                  {editing ? 'Done' : 'Edit'}
-                </button>
-              )}
-            </div>
-            {editing ? (
-              <textarea
-                value={draft} onChange={(e) => setDraft(e.target.value)} rows={5}
-                className="mb-2 w-full rounded-lg border border-line bg-paper px-3.5 py-3 text-[14px] leading-relaxed outline-none focus:border-accent"
-              />
-            ) : (
-              <p className="mb-2 rounded-lg border border-line bg-paper px-3.5 py-3 text-[14px] leading-relaxed">
-                {draft}
-              </p>
+      <Sheet
+        title="Cancel reservation" onClose={onBackFromCancel}
+        footer={
+          <div className="flex flex-col gap-2 desk:flex-row-reverse">
+            {rule !== 'silent' && (
+              <Button tone="destructive" block className="desk:w-auto" disabled={busy || !reason || !canSend} onClick={() => doCancel(true)}>
+                {busy ? 'Cancelling…' : 'Cancel and message'}
+              </Button>
             )}
-            <p className={`mb-5 text-[12px] ${canMessage ? 'text-ok' : 'text-warn'}`}>
-              {canMessage
-                ? '● Reply window open · message sends now'
-                : '● Reply window closed · free text cannot be delivered. Cancel without messaging, '
-                  + 'or wait for them to message you first.'}
-            </p>
-          </>
-        )}
+            <Button tone={rule === 'silent' ? 'destructive' : 'secondary'} block className="desk:w-auto" disabled={busy || !reason} onClick={() => doCancel(false)}>
+              {rule === 'silent' ? (busy ? 'Cancelling…' : 'Cancel reservation') : 'Cancel without message'}
+            </Button>
+            <Button tone="quiet" block className="desk:mr-auto desk:w-auto" onClick={onBackFromCancel}>Keep reservation</Button>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          <p className="text-body-sm text-fg-secondary tabular-nums">{who} · {summary}</p>
 
-        {reason && rule === 'template' && (
-          <>
-            <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Message they will get</p>
-            <p className="mb-2 rounded-lg border border-line bg-paper px-3.5 py-3 text-[14px] leading-relaxed">
-              Hi {firstName(row.customer_name)}, we set aside your {row.fragrance_name} in{' '}
-              {row.size_ml}ml but have not seen you at the shop yet. It is still available if you
-              would like it. Reply to this message and we will keep it ready for you.
-            </p>
-            <p className="mb-5 text-[12px] text-muted">
-              Sent as the approved <b className="text-text">reservation_followup</b> template, because
-              the reply window has closed. The wording is fixed by Meta and cannot be edited here.
-            </p>
-          </>
-        )}
+          {err && <Banner tone="critical" title="Not cancelled">{err}</Banner>}
 
-        {reason && rule === 'silent' && (
-          <p className="mb-5 rounded-lg border border-line bg-paper px-3.5 py-3 text-[13px] text-muted">
-            Nothing will be sent. The reservation is closed quietly.
-          </p>
-        )}
+          <Field label="Reason">
+            {() => (
+              <div className="grid gap-2 desk:grid-cols-2">
+                {CANCEL_REASONS.map(([k, label, hint]) => (
+                  <Choice key={k} selected={reason === k} onClick={() => setReason(k)} description={hint}>{label}</Choice>
+                ))}
+              </div>
+            )}
+          </Field>
 
-        {reason && rule !== 'silent' && (
-          <button
-            onClick={() => doCancel(true)} disabled={busy || (rule === 'text' && !canMessage)}
-            className="mb-2 w-full rounded-lg border border-warn/45 bg-warn/[0.06] py-3.5 text-[15px] font-semibold text-warn transition-colors hover:bg-warn/10 disabled:opacity-40"
-          >
-            {busy ? 'Working…' : 'Cancel and send message'}
-          </button>
-        )}
-        <button
-          onClick={() => doCancel(false)} disabled={busy || !reason}
-          className="mb-2 w-full rounded-lg border border-line bg-surface py-3.5 text-[15px] font-medium transition-colors hover:bg-surface-2 disabled:opacity-40"
-        >
-          Cancel without messaging
-        </button>
-        <button onClick={onBackFromCancel} className="w-full py-2 text-[14px] text-muted">
-          Never mind
-        </button>
-      </Shell>
+          {rule === 'text' && (
+            canMessage ? (
+              <Field label="Message" help="Their reply window is open, so this sends now. You can edit it.">
+                {(p) => <TextArea {...p} rows={5} value={draft} onChange={(e) => setDraft(e.target.value)} />}
+              </Field>
+            ) : (
+              <Banner tone="warning" title="Can’t message them right now">
+                WhatsApp only delivers a typed message within 24 hours of their last message to you. Cancel without a message, or wait until they write in.
+              </Banner>
+            )
+          )}
+
+          {rule === 'template' && (
+            <div>
+              <p className="mb-1.5 text-body-sm font-medium">Message</p>
+              <p className="rounded-control bg-subtle p-3 text-body-sm leading-relaxed">
+                Hi {firstName(row.customer_name)}, we set aside your {row.fragrance_name} in {row.size_ml}ml
+                but have not seen you at the shop yet. It is still available if you would like it. Reply to
+                this message and we will keep it ready for you.
+              </p>
+              <p className="mt-1.5 text-small text-fg-muted">Approved WhatsApp wording — it can’t be edited.</p>
+            </div>
+          )}
+
+          {rule === 'silent' && (
+            <p className="rounded-control bg-subtle p-3 text-body-sm text-fg-secondary">Nothing is sent. The reservation is closed quietly.</p>
+          )}
+        </div>
+      </Sheet>
     );
   }
 
-  /* ---- detail ---- */
+  /* ---- details ---- */
   return (
-    <Shell variant={variant} onClose={onClose}>
-      <div className="mb-1 flex items-baseline justify-between gap-3">
-        <span className="text-[19px] font-semibold">{row.customer_name || row.phone}</span>
-        <button onClick={onClose} className="text-[18px] leading-none text-muted hover:text-text">×</button>
-      </div>
-      <p className="mb-5 text-[13px] tabular-nums text-muted">
-        {row.phone} · asked {ago(row.created_at)} · via {row.source === 'whatsapp' ? 'WhatsApp' : 'the shop'}
-      </p>
-
-      {err && <p className="mb-3 text-[13px] text-warn">{err}</p>}
-
-      {row.can_make === false && (
-        <div className="mb-5 rounded-lg border border-warn/35 bg-warn/[0.07] px-3.5 py-3">
-          <p className="mb-1 text-[14px] font-semibold text-warn">Might not be able to make this</p>
-          <p className="text-[13px] leading-relaxed text-muted">
-            There is not enough {row.fragrance_name} oil for a {row.size_ml}ml at its current
-            concentration. Restock before confirming, or cancel as out of stock.
-          </p>
+    <Sheet
+      title={who} onClose={onClose}
+      footer={openStatus && (
+        <div className="space-y-2">
+          <div className="flex flex-col gap-2 desk:flex-row-reverse">
+            {row.status === 'requested' && (
+              <Button tone="primary" block className="desk:w-auto" disabled={busy} onClick={confirm}>
+                {busy ? 'Confirming…' : canMessage ? 'Confirm and message' : 'Confirm'}
+              </Button>
+            )}
+            <Button tone={row.status === 'confirmed' ? 'primary' : 'secondary'} block className="desk:w-auto" onClick={billItNow}>
+              Bill it now
+            </Button>
+            <Button tone="destructive-soft" block className="desk:mr-auto desk:w-auto" onClick={onCancelClick}>
+              Cancel reservation
+            </Button>
+          </div>
+          {row.status === 'requested' && !canMessage && (
+            <p className="text-small text-fg-muted">Their reply window is closed, so confirming won’t message them.</p>
+          )}
         </div>
       )}
+    >
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusBadge status={row.status} />
+          <span className="text-small text-fg-muted tabular-nums">
+            {row.customer_name ? `${phoneText(row.phone)} · ` : ''}Asked {ago(row.created_at)} · {row.source === 'whatsapp' ? 'WhatsApp' : 'In the shop'}
+          </span>
+        </div>
 
-      <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Wants</p>
-      <div className="mb-6 border-t border-line">
-        <Stat label="Fragrance" value={row.fragrance_name} />
-        <Stat label="Size" value={`${row.size_ml} ml`} />
-        <Stat label="Price" value={rupees(price)} />
-        <Stat label="Bought before" value={visits ? `${visits} time${visits === 1 ? '' : 's'}` : 'first time'} last />
+        {err && <Banner tone="critical" title="Something went wrong">{err}</Banner>}
+
+        {row.can_make === false && openStatus && (
+          <Banner tone="warning" title="Not enough oil to make this">
+            A {row.size_ml} ml needs about {Math.round(oilNeeded)} ml of {row.fragrance_name}
+            {oilLeft != null ? `; about ${Math.max(0, Math.round(oilLeft))} ml is left` : ''}. Restock before confirming, or cancel as out of stock.
+          </Banner>
+        )}
+
+        <dl className="divide-y divide-border border-y border-border">
+          <Detail label="Fragrance" value={row.fragrance_name} />
+          <Detail label="Size" value={`${row.size_ml} ml`} />
+          <Detail label="Price" value={rupees(price)} />
+          <Detail label="Bought before" value={visits ? `${visits} time${visits === 1 ? '' : 's'}` : 'First time'} />
+          {row.note && <Detail label="Note" value={row.note} />}
+        </dl>
+
+        {row.status === 'collected' && <Banner tone="success" title="Collected — this became a sale" />}
+        {row.status === 'cancelled' && <Banner tone="info" title="Cancelled" />}
       </div>
-
-      {row.status === 'collected' && (
-        <p className="mb-5 rounded-lg border border-line bg-paper px-3.5 py-3 text-[13px] text-muted">
-          Collected — this became a sale.
-        </p>
-      )}
-      {row.status === 'cancelled' && (
-        <p className="mb-5 rounded-lg border border-line bg-paper px-3.5 py-3 text-[13px] text-muted">
-          Cancelled.{row.note ? ` ${row.note}` : ''}
-        </p>
-      )}
-
-      {openStatus && (
-        <>
-          <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Actions</p>
-
-          {row.status === 'requested' && (
-            <button
-              onClick={confirm} disabled={busy}
-              className="mb-2 w-full rounded-lg bg-accent py-3.5 text-[15px] font-semibold text-text transition-colors disabled:opacity-50"
-            >
-              {busy ? 'Working…' : canMessage ? 'Confirm and message them' : 'Confirm'}
-              {!canMessage && (
-                <span className="mt-0.5 block text-[12px] font-normal text-text/70">
-                  Reply window closed — no message will be sent
-                </span>
-              )}
-            </button>
-          )}
-
-          <button
-            onClick={billItNow}
-            className="mb-2 w-full rounded-lg border border-line bg-surface py-3.5 text-center transition-colors hover:bg-surface-2"
-          >
-            <span className="block text-[15px] font-semibold">Bill it now</span>
-            <span className="mt-0.5 block text-[12px] font-normal text-muted">
-              Opens the bill screen with this already added
-            </span>
-          </button>
-
-          <button
-            onClick={onCancelClick}
-            className="w-full rounded-lg border border-warn/40 bg-warn/[0.06] py-3.5 text-[15px] font-semibold text-warn transition-colors hover:bg-warn/10"
-          >
-            Cancel reservation
-          </button>
-        </>
-      )}
-    </Shell>
+    </Sheet>
   );
 }
 
-/* ------------------------------------------------------- add manually --- */
+/* ------------------------------------------------------------ add ------- */
 
-function AddReservation({ fragrances, onClose, onCreated, variant }) {
+function AddReservation({ fragrances, onClose, onCreated }) {
   const [phone, setPhone] = useState('');
   const [customer, setCustomer] = useState(null);
   const [visits, setVisits] = useState(0);
@@ -741,8 +536,10 @@ function AddReservation({ fragrances, onClose, onCreated, variant }) {
   }, [phone]);
 
   const f = fragrances.find((x) => x.id === fragranceId);
-  const price = f ? (size === 50 ? f.price_50 : f.price_100) : DEFAULT_PRICES[size];
-  const ready = isValidPhone(phone) && fragranceId && !busy;
+  const priceFor = (s) => (f ? (s === 50 ? f.price_50 : f.price_100) : DEFAULT_PRICES[s]);
+  const validPhone = isValidPhone(phone);
+  const ready = validPhone && fragranceId && !busy;
+  const missing = !validPhone ? 'Enter a 10-digit phone number' : !fragranceId ? 'Choose a fragrance' : '';
 
   async function create() {
     if (!ready) return;
@@ -759,81 +556,63 @@ function AddReservation({ fragrances, onClose, onCreated, variant }) {
       updated_by: auth?.user?.id ?? null,
     });
     setBusy(false);
-    if (error) setErr(error.message); else onCreated();
+    if (error) {
+      setErr(/fetch|network/i.test(error.message || '') ? 'No internet connection. Nothing was saved — try again.' : error.message);
+    } else onCreated();
   }
 
   return (
-    <Shell variant={variant} onClose={onClose}>
-      <div className="mb-5 flex items-baseline justify-between gap-3">
-        <span className="text-[19px] font-semibold">New reservation</span>
-        <button onClick={onClose} className="text-[18px] leading-none text-muted hover:text-text">×</button>
-      </div>
-
-      {err && <p className="mb-3 text-[13px] text-warn">{err}</p>}
-
-      <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Phone number</p>
-      <input
-        type="tel" inputMode="numeric" autoComplete="off" value={phone}
-        onChange={(e) => setPhone(cleanPhone(e.target.value))}
-        placeholder="9876543210"
-        className="mb-2 w-full rounded-lg border border-line bg-surface px-4 py-3 text-[24px] font-medium tabular-nums tracking-[0.02em] outline-none focus:border-accent"
-      />
-      {isValidPhone(phone) && (
-        <div className="mb-4 rounded-lg border border-accent-line bg-accent-tint px-3.5 py-2.5">
-          <p className="text-[15px] font-semibold text-accent-deep">
-            {customer?.name || 'New customer'}
+    <Sheet
+      title="New reservation" onClose={onClose}
+      footer={
+        <div className="flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-small text-fg-muted tabular-nums">
+            {missing || `${f?.name} · ${size} ml · ${rupees(priceFor(size))}`}
           </p>
-          <p className="mt-0.5 text-[12px] text-muted">
-            {visits ? `Bought ${visits} time${visits === 1 ? '' : 's'}` : 'No purchases yet'}
-          </p>
+          <Button tone="primary" disabled={!ready} onClick={create}>{busy ? 'Saving…' : 'Create reservation'}</Button>
         </div>
-      )}
+      }
+    >
+      <div className="space-y-5">
+        {err && <Banner tone="critical" title="Not saved">{err}</Banner>}
 
-      <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Fragrance</p>
-      <select
-        value={fragranceId} onChange={(e) => setFragranceId(e.target.value)}
-        className="mb-4 w-full rounded-lg border border-line bg-surface px-4 py-3 text-base outline-none focus:border-accent"
-      >
-        <option value="">Choose one…</option>
-        {fragrances.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-      </select>
+        <Field label="Phone number">
+          {(p) => (
+            <TextInput {...p} prefix="+91" type="tel" inputMode="numeric" autoComplete="off" autoFocus
+              value={phone} onChange={(e) => setPhone(cleanPhone(e.target.value))} placeholder="98765 43210" />
+          )}
+        </Field>
 
-      <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">Size</p>
-      <div className="mb-4 grid grid-cols-2 gap-2">
-        {SIZES.map((s) => {
-          const p = f ? (s === 50 ? f.price_50 : f.price_100) : DEFAULT_PRICES[s];
-          return (
-            <button
-              key={s} onClick={() => setSize(s)}
-              className={`rounded-lg py-3 text-[15px] transition-colors ${
-                size === s
-                  ? 'border border-accent bg-accent font-semibold text-text'
-                  : 'border border-line bg-paper font-medium hover:bg-surface-2'
-              }`}
-            >
-              {s}ml <span className="font-medium tabular-nums">· {rupees(p)}</span>
-            </button>
-          );
-        })}
+        {validPhone && (
+          <div className="-mt-2 rounded-control bg-subtle px-3 py-2.5">
+            <p className="text-body-sm font-semibold">{customer?.name || 'New customer'}</p>
+            <p className="text-small text-fg-muted">{visits ? `Bought ${visits} time${visits === 1 ? '' : 's'}` : 'No purchases yet'}</p>
+          </div>
+        )}
+
+        <Field label="Fragrance">
+          {(p) => (
+            <Select {...p} value={fragranceId} onChange={(e) => setFragranceId(e.target.value)}>
+              <option value="">Choose a fragrance</option>
+              {fragrances.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </Select>
+          )}
+        </Field>
+
+        <Field label="Size">
+          {() => (
+            <div className="grid grid-cols-2 gap-2">
+              {SIZES.map((s) => (
+                <Choice key={s} selected={size === s} onClick={() => setSize(s)} description={rupees(priceFor(s))}>{s} ml</Choice>
+              ))}
+            </div>
+          )}
+        </Field>
+
+        <Field label="Note" optional>
+          {(p) => <TextInput {...p} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Coming in on Friday" />}
+        </Field>
       </div>
-
-      <p className="mb-2 text-[11px] uppercase tracking-[0.14em] text-muted">
-        Note <span className="normal-case tracking-normal">(optional)</span>
-      </p>
-      <input
-        value={note} onChange={(e) => setNote(e.target.value)}
-        placeholder="Called about it, coming Friday"
-        className="mb-5 w-full rounded-lg border border-line bg-surface px-4 py-3 text-base outline-none focus:border-accent"
-      />
-
-      <button
-        onClick={create} disabled={!ready}
-        className="mb-2 w-full rounded-lg bg-accent py-3.5 text-[16px] font-semibold text-text transition-colors disabled:bg-surface-2 disabled:text-muted"
-      >
-        {busy ? 'Saving…' : !isValidPhone(phone) ? 'Enter a phone number'
-          : !fragranceId ? 'Choose a fragrance' : `Create reservation · ${rupees(price)}`}
-      </button>
-      <button onClick={onClose} className="w-full py-2 text-[14px] text-muted">Cancel</button>
-    </Shell>
+    </Sheet>
   );
 }
