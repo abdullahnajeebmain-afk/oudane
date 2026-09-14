@@ -41,7 +41,7 @@ export const viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,          // stops iOS zooming when an input is focused
-  themeColor: '#FAF7F2',
+  themeColor: '#FFFFFF',
 };
 
 export default function RootLayout({ children }) {
@@ -52,7 +52,7 @@ export default function RootLayout({ children }) {
           covers only this element's attributes, not the tree below it. */}
       <body
         suppressHydrationWarning
-        className="min-h-screen bg-paper font-sans text-text antialiased"
+        className="min-h-screen bg-bg font-sans text-text antialiased"
       >
         <AuthGate>
           <div className="desk:flex desk:h-screen desk:overflow-hidden">

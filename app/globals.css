@@ -25,7 +25,7 @@
      border ≥ 3:1 on white. */
 
   /* Surfaces */
-  --color-bg: #F8F6F2;              /* page */
+  --color-bg: #FFFFFF;              /* page — white; cards separate by their border */
   --color-card: #FFFFFF;            /* cards, inputs, sheets */
   --color-subtle: #F1EDE6;          /* hover, pressed, selected row, table head */
 
@@ -80,7 +80,7 @@
 :root { --tabbar-h: 49px; }
 
 html, body {
-  background: var(--color-paper);
+  background: var(--color-bg);
   color: var(--color-text);
   -webkit-font-smoothing: antialiased;
 }
