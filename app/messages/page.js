@@ -25,6 +25,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import BackToMore from '../../components/BackToMore';
 import {
   BROADCAST_TEMPLATES, templateByName, resolveVariables, fillBody,
 } from '../../lib/templates';
@@ -88,7 +89,7 @@ export default function MessagesPage() {
       <div className="p-6">
         <h1 className="mb-1 text-[22px] font-semibold tracking-tight">Messages</h1>
         <p className="text-[14px] text-muted">
-          Broadcasts are the owner&rsquo;s screen. Ask him to sign in.
+          Broadcasts are the owner&rsquo;s screen. Ask the owner to sign in.
         </p>
       </div>
     );
@@ -96,6 +97,10 @@ export default function MessagesPage() {
 
   return (
     <div className="p-4 desk:p-6">
+      {/* Only on the list: a broadcast and the new-broadcast form have their own way back. */}
+      {view === 'list' && !openId && isOwner && (
+        <div className="mb-4 desk:hidden"><BackToMore show /></div>
+      )}
       <header className="mb-5 flex items-baseline justify-between gap-3">
         <h1 className="text-[22px] font-semibold tracking-tight">
           {view === 'new' ? 'New broadcast' : openId ? 'Broadcast' : 'Messages'}

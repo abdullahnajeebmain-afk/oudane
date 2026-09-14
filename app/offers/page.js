@@ -15,6 +15,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { supabase, DEFAULT_PRICES, SIZES } from '../../lib/supabase';
 import { describeOffer, isRunning, todayISO } from '../../lib/offers';
+import BackToMore from '../../components/BackToMore';
 
 const label = 'mb-2 block text-[11px] font-medium uppercase tracking-[0.14em] text-muted';
 const input =
@@ -49,7 +50,8 @@ export default function OffersPage() {
   const [fragrances, setFragrances] = useState([]);
   const [isOwner, setIsOwner] = useState(false);
   const [status, setStatus] = useState('loading');
-  const [adding, setAdding] = useState(false);
+  // null = the list; {} = a new offer; an offer row = editing that offer.
+  const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState('');
 
   async function load() {
@@ -83,24 +85,29 @@ export default function OffersPage() {
 
   const nameOf = (id) => fragrances.find((f) => f.id === id)?.name;
 
-  if (adding) {
+  if (editing) {
     return (
       <Shell>
-        <AddOffer
+        <OfferForm
+          key={editing.id || 'new'}
+          initial={editing.id ? editing : null}
           fragrances={fragrances}
-          onCancel={() => setAdding(false)}
-          onSaved={(name) => { setAdding(false); setNotice(`${name} saved.`); load(); }}
+          onCancel={() => setEditing(null)}
+          onSaved={(name, updated) => { setEditing(null); setNotice(`${name} ${updated ? 'updated' : 'saved'}.`); load(); }}
         />
       </Shell>
     );
   }
 
+  const startEdit = (o) => { setNotice(''); setEditing(o); };
+
   return (
     <Shell>
+      <BackToMore show={isOwner} />
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-[22px] font-semibold tracking-tight desk:tracking-[-0.02em]">Offers</h1>
         {isOwner && (
-          <button onClick={() => { setNotice(''); setAdding(true); }} className={`h-12 shrink-0 px-4 ${secondary}`}>
+          <button onClick={() => startEdit({})} className={`h-12 shrink-0 px-4 ${secondary}`}>
             New offer
           </button>
         )}
@@ -123,9 +130,11 @@ export default function OffersPage() {
       {status === 'ready' && (
         <>
           <OfferList title="Running now" list={groups.running} nameOf={nameOf} canEnd={isOwner} onChanged={load}
+            onEdit={startEdit}
             empty={isOwner ? 'No offer is running. Bills are at normal prices.' : 'No offer is running today.'} />
           {groups.upcoming.length > 0 && (
-            <OfferList title="Starting later" list={groups.upcoming} nameOf={nameOf} canEnd={isOwner} onChanged={load} />
+            <OfferList title="Starting later" list={groups.upcoming} nameOf={nameOf} canEnd={isOwner} onChanged={load}
+              onEdit={startEdit} />
           )}
           {groups.ended.length > 0 && (
             <OfferList title="Ended" list={groups.ended} nameOf={nameOf} ended />
@@ -147,7 +156,7 @@ function Shell({ children }) {
   );
 }
 
-function OfferList({ title, list, nameOf, canEnd, onChanged, ended, empty }) {
+function OfferList({ title, list, nameOf, canEnd, onChanged, onEdit, ended, empty }) {
   return (
     <section>
       <p className={label}>{title}{list.length > 0 ? ` · ${list.length}` : ''}</p>
@@ -156,7 +165,7 @@ function OfferList({ title, list, nameOf, canEnd, onChanged, ended, empty }) {
       ) : (
         <div className="divide-y divide-line rounded-xl border border-line bg-surface">
           {list.map((o) => (
-            <OfferRow key={o.id} offer={o} nameOf={nameOf} canEnd={canEnd} onChanged={onChanged} ended={ended} />
+            <OfferRow key={o.id} offer={o} nameOf={nameOf} canEnd={canEnd} onChanged={onChanged} onEdit={onEdit} ended={ended} />
           ))}
         </div>
       )}
@@ -164,7 +173,7 @@ function OfferList({ title, list, nameOf, canEnd, onChanged, ended, empty }) {
   );
 }
 
-function OfferRow({ offer: o, nameOf, canEnd, onChanged, ended }) {
+function OfferRow({ offer: o, nameOf, canEnd, onChanged, onEdit, ended }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -195,7 +204,10 @@ function OfferRow({ offer: o, nameOf, canEnd, onChanged, ended }) {
             </button>
           </div>
         ) : (
-          <button onClick={() => setConfirming(true)} className={`mt-3 h-11 px-4 ${secondary}`}>End offer</button>
+          <div className="mt-3 flex gap-2">
+            <button onClick={() => onEdit(o)} className={`h-11 px-4 ${secondary}`}>Edit</button>
+            <button onClick={() => setConfirming(true)} className={`h-11 px-4 ${secondary}`}>End offer</button>
+          </div>
         )
       )}
     </div>
@@ -213,17 +225,21 @@ function Field({ label: text, children, hint }) {
   );
 }
 
-function AddOffer({ fragrances, onCancel, onSaved }) {
-  const [kind, setKind] = useState('bill_percent');
-  const [name, setName] = useState('');
-  const [percent, setPercent] = useState('10');
-  const [fragranceId, setFragranceId] = useState('');
-  const [size, setSize] = useState(50);
-  const [price, setPrice] = useState('');
-  const [buyQty, setBuyQty] = useState('2');
-  const [getQty, setGetQty] = useState('1');
-  const [startsOn, setStartsOn] = useState(todayISO());
-  const [endsOn, setEndsOn] = useState('');
+// New offer when `initial` is null, otherwise edits that offer. Everything can
+// change: sales already billed stored the price they were charged, so only
+// future bills use the new terms.
+function OfferForm({ initial, fragrances, onCancel, onSaved }) {
+  const str = (v, fallback) => (v === null || v === undefined ? fallback : String(Number(v)));
+  const [kind, setKind] = useState(initial?.kind || 'bill_percent');
+  const [name, setName] = useState(initial?.name || '');
+  const [percent, setPercent] = useState(str(initial?.percent, '10'));
+  const [fragranceId, setFragranceId] = useState(initial?.fragrance_id || '');
+  const [size, setSize] = useState(Number(initial?.size_ml) || 50);
+  const [price, setPrice] = useState(str(initial?.price, ''));
+  const [buyQty, setBuyQty] = useState(str(initial?.buy_qty, '2'));
+  const [getQty, setGetQty] = useState(str(initial?.get_qty, '1'));
+  const [startsOn, setStartsOn] = useState(initial?.starts_on || todayISO());
+  const [endsOn, setEndsOn] = useState(initial?.ends_on || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -246,20 +262,29 @@ function AddOffer({ fragrances, onCancel, onSaved }) {
   async function save() {
     if (problem) return;
     setBusy(true); setErr('');
-    const { data: sess } = await supabase.auth.getSession();
+    // Every term column is written, null where the kind doesn't use it, so an
+    // edit that changes the kind can't leave the old kind's values behind.
     const row = {
       name: name.trim(), kind, starts_on: startsOn, ends_on: endsOn || null,
-      created_by: sess?.session?.user?.id ?? null,
-      ...(kind === 'bill_percent' && { percent: pct }),
-      ...(kind === 'special_price' && { fragrance_id: fragranceId, size_ml: size, price: Number(price) }),
-      ...(kind === 'buy_x_get_y' && {
-        percent: pct, buy_qty: Number(buyQty), get_qty: Number(getQty), fragrance_id: fragranceId || null,
-      }),
+      percent: kind === 'special_price' ? null : pct,
+      fragrance_id: kind === 'bill_percent' ? null : (fragranceId || null),
+      size_ml: kind === 'special_price' ? size : null,
+      price: kind === 'special_price' ? Number(price) : null,
+      buy_qty: kind === 'buy_x_get_y' ? Number(buyQty) : null,
+      get_qty: kind === 'buy_x_get_y' ? Number(getQty) : null,
     };
-    const { error } = await supabase.from('offers').insert(row);
+    let error;
+    if (initial) {
+      // .select() so a policy that matches no rows reads as a failure.
+      const res = await supabase.from('offers').update(row).eq('id', initial.id).select('id');
+      error = res.error || (!res.data?.length && { message: 'violates row-level security' });
+    } else {
+      const { data: sess } = await supabase.auth.getSession();
+      ({ error } = await supabase.from('offers').insert({ ...row, created_by: sess?.session?.user?.id ?? null }));
+    }
     setBusy(false);
     if (error) { setErr(plainError(error)); return; }
-    onSaved(row.name);
+    onSaved(row.name, !!initial);
   }
 
   const preview = problem ? null : describeOffer(
@@ -270,9 +295,14 @@ function AddOffer({ fragrances, onCancel, onSaved }) {
   return (
     <>
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-[22px] font-semibold tracking-tight">New offer</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight">{initial ? 'Edit offer' : 'New offer'}</h1>
         <button onClick={onCancel} className={`h-12 px-5 ${secondary}`}>Cancel</button>
       </header>
+      {initial && (
+        <p className="text-[13px] text-muted">
+          Changes apply to bills from now on. Sales already billed keep the price they were charged.
+        </p>
+      )}
 
       <section>
         <p className={label}>Kind of offer</p>
@@ -343,7 +373,7 @@ function AddOffer({ fragrances, onCancel, onSaved }) {
               <Suffixed value={['50', '100'].includes(percent) ? '' : percent} onChange={setPercent} suffix="%" placeholder="Other" />
             </div>
           </section>
-          <Field label="Which fragrances" hint="The cheapest bottles in each group are the discounted ones. Special-price bottles are left out.">
+          <Field label="Which fragrances" hint="Bottles only pair with bottles of the same size — any fragrances mix within a size. In each group the cheapest bottles are the discounted ones. Special-price bottles are left out.">
             {(id) => (
               <select id={id} value={fragranceId} onChange={(e) => setFragranceId(e.target.value)} className={input}>
                 <option value="">Any fragrance</option>
@@ -370,7 +400,7 @@ function AddOffer({ fragrances, onCancel, onSaved }) {
           {problem || `Customers get: ${preview}`}
         </p>
         <button onClick={save} disabled={busy || !!problem} className={`h-14 w-full ${primary}`}>
-          {busy ? 'Saving…' : 'Save offer'}
+          {busy ? 'Saving…' : initial ? 'Save changes' : 'Save offer'}
         </button>
       </div>
     </>

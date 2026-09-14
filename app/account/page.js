@@ -14,6 +14,7 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import BackToMore from '../../components/BackToMore';
 
 const label = 'mb-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted';
 const input =
@@ -54,6 +55,7 @@ export default function Page() {
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
       <div className="space-y-6 desk:max-w-xl">
+        <BackToMore show={me?.isOwner} />
         <h1 className="text-[22px] font-semibold tracking-tight desk:text-[23px] desk:tracking-[-0.02em]">
           Account
         </h1>
