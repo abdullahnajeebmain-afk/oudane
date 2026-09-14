@@ -4,7 +4,7 @@
 //
 // The reset email only reaches addresses on the Supabase project's team (the
 // built-in mailer's rule), which in practice means the owner. Staff passwords
-// are reset by the owner from More -> Staff, so the forgot screen says so.
+// are reset by the owner from Account -> Staff, so the forgot screen says so.
 //
 // The link lands back here with a recovery token in the URL. Supabase signs the
 // user in from it, which would normally drop them straight into the app — so
@@ -14,13 +14,13 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { Banner, Button, Card, Field, TextInput } from './ui';
 
-const inputClass =
-  'w-full rounded-lg border border-line bg-surface px-4 py-3.5 text-base outline-none transition-colors focus:border-accent';
-const primaryClass =
-  'w-full rounded-lg bg-accent py-3.5 font-semibold text-text transition-colors disabled:opacity-50';
-const linkButtonClass =
-  'w-full rounded-lg border border-line bg-surface py-3.5 text-[15px] font-medium text-text transition-colors hover:bg-surface-2';
+// Supabase's wording is for developers; staff at a counter need the next step.
+const plain = (msg = '') =>
+  /invalid login credentials/i.test(msg) ? 'That email and password don’t match. Check both and try again.'
+    : /fetch|network/i.test(msg) ? 'No internet connection. Try again when you are back online.'
+    : msg;
 
 export default function AuthGate({ children }) {
   const [session, setSession] = useState(null);
@@ -86,15 +86,18 @@ export default function AuthGate({ children }) {
     go('signin'); // session is already live, so the app opens
   }
 
-  if (checking) return <div className="p-8 text-center text-muted">Loading…</div>;
+
+  if (checking) return <p role="status" className="p-8 text-center text-body-sm text-fg-muted">Loading…</p>;
 
   if (session && mode !== 'recover') return children;
+
+  const errorBanner = error && <Banner tone="critical" title="Something went wrong">{plain(error)}</Banner>;
 
   // An expired or already-used link leaves no session; send them back to ask again.
   if (mode === 'recover' && !session) {
     return (
       <Shell title="Link expired" sub="Reset links work once and expire after an hour.">
-        <button onClick={() => go('forgot')} className={primaryClass}>Send a new link</button>
+        <Button tone="primary" size="lg" block onClick={() => go('forgot')}>Send a new link</Button>
       </Shell>
     );
   }
@@ -102,17 +105,17 @@ export default function AuthGate({ children }) {
   if (mode === 'recover') {
     return (
       <Shell title="Set a new password" sub={session.user.email}>
-        <form onSubmit={saveNewPassword} className="space-y-3">
-          <input
-            type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-            placeholder="New password" autoComplete="new-password" minLength={8} required autoFocus
-            className={inputClass}
-          />
-          <p className="text-[13px] text-muted">At least 8 characters.</p>
-          {error && <p className="text-sm text-warn">{error}</p>}
-          <button type="submit" disabled={busy} className={primaryClass}>
-            {busy ? 'Saving…' : 'Save and open OUDANE'}
-          </button>
+        <form onSubmit={saveNewPassword} className="space-y-4">
+          <Field label="New password" help="At least 8 characters.">
+            {(p) => (
+              <TextInput {...p} type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+                autoComplete="new-password" minLength={8} required autoFocus />
+            )}
+          </Field>
+          {errorBanner}
+          <Button tone="primary" size="lg" block type="submit" disabled={busy}>
+            {busy ? 'Saving…' : 'Save password'}
+          </Button>
         </form>
       </Shell>
     );
@@ -120,47 +123,41 @@ export default function AuthGate({ children }) {
 
   if (mode === 'forgot') {
     return (
-      <Shell title="Reset password" sub="We'll email you a link to set a new one.">
-        <form onSubmit={sendReset} className="space-y-3">
-          <input
-            type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-            placeholder="Email" autoComplete="username" required autoFocus
-            className={inputClass}
-          />
-          {error && <p className="text-sm text-warn">{error}</p>}
-          {notice && <p className="text-sm text-ok">{notice}</p>}
-          <button type="submit" disabled={busy} className={primaryClass}>
-            {busy ? 'Sending…' : 'Email me a reset link'}
-          </button>
-          <p className="pt-1 text-[13px] text-muted">Staff: ask the owner to set a new password for you.</p>
-          <button type="button" onClick={() => go('signin')} className={linkButtonClass}>
-            Back to sign in
-          </button>
+      <Shell title="Reset password" sub="We’ll email you a link to set a new one.">
+        <form onSubmit={sendReset} className="space-y-4">
+          <Field label="Email" help="Staff: ask the owner to set a new password for you.">
+            {(p) => (
+              <TextInput {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)}
+                autoComplete="username" required autoFocus />
+            )}
+          </Field>
+          {errorBanner}
+          {notice && <Banner tone="success" title="Check your email">{notice}</Banner>}
+          <Button tone="primary" size="lg" block type="submit" disabled={busy}>
+            {busy ? 'Sending…' : 'Email me a link'}
+          </Button>
+          <Button tone="quiet" block onClick={() => go('signin')}>Back to sign in</Button>
         </form>
       </Shell>
     );
   }
 
   return (
-    <Shell title="OUDANE" sub="Sign in to start billing.">
-      <form onSubmit={signIn} className="space-y-3">
-        <input
-          type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email" autoComplete="username"
-          className={inputClass}
-        />
-        <input
-          type="password" value={password} onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password" autoComplete="current-password"
-          className={inputClass}
-        />
-        {error && <p className="text-sm text-warn">{error}</p>}
-        <button type="submit" disabled={busy} className={primaryClass}>
+    <Shell title="Sign in" sub="Use the email and password the owner gave you.">
+      <form onSubmit={signIn} className="space-y-4">
+        <Field label="Email">
+          {(p) => <TextInput {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />}
+        </Field>
+        <Field label="Password">
+          {(p) => (
+            <TextInput {...p} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+          )}
+        </Field>
+        {errorBanner}
+        <Button tone="primary" size="lg" block type="submit" disabled={busy}>
           {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-        <button type="button" onClick={() => go('forgot')} className={linkButtonClass}>
-          Forgot password?
-        </button>
+        </Button>
+        <Button tone="quiet" block onClick={() => go('forgot')}>Forgot password?</Button>
       </form>
     </Shell>
   );
@@ -168,11 +165,14 @@ export default function AuthGate({ children }) {
 
 function Shell({ title, sub, children }) {
   return (
-    <div className="flex min-h-screen items-center justify-center px-6">
+    <div className="flex min-h-dvh items-center justify-center bg-bg px-4 py-10">
       <div className="w-full max-w-sm">
-        <h1 className="mb-1 text-3xl font-semibold tracking-tight text-text">{title}</h1>
-        <p className="mb-8 text-sm text-muted">{sub}</p>
-        {children}
+        <p className="mb-6 text-center font-display text-title font-bold tracking-[-0.02em]">OUDANE</p>
+        <Card className="p-6!">
+          <h1 className="font-display text-title font-semibold tracking-[-0.01em]">{title}</h1>
+          <p className="mb-6 mt-1 truncate text-body-sm text-fg-muted">{sub}</p>
+          {children}
+        </Card>
       </div>
     </div>
   );
