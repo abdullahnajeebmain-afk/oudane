@@ -309,8 +309,11 @@ export default function BillScreen() {
     setTimeout(() => focusVisible('phone'));
   }
 
-  // A blank or zero price would record a free bottle nobody can edit later.
-  const pricesOk = !priced.some((r) => r.blank || r.price <= 0);
+  // A blank or ₹0 price would record a free bottle nobody can edit later — the
+  // one exception is the free bottle of a "buy X get Y free" offer.
+  const hasBlank = priced.some((r) => r.blank);
+  const hasZero = priced.some((r) => r.zeroNotAllowed);
+  const pricesOk = !hasBlank && !hasZero;
   const phoneReady = isValidPhone(phone) && lookedUp === phone;
   const approvalOk = !needsApproval || approved || isOwner;
   const canSave = bottles > 0 && pricesOk && approvalOk && (declined || phoneReady) && !saving;
@@ -319,7 +322,8 @@ export default function BillScreen() {
   const blocker = bottles === 0 ? 'Tap a fragrance to start'
     : !declined && !isValidPhone(phone) ? 'Enter the phone number, or tap "No number"'
     : !declined && !phoneReady ? 'Checking the number…'
-    : !pricesOk ? 'A line has no price'
+    : hasBlank ? 'A line has no price'
+    : hasZero ? '₹0 is only allowed for the free bottle of a Buy X get Y offer'
     : !approvalOk ? 'A price is below normal — confirm the owner approved it'
     : '';
 
@@ -668,7 +672,7 @@ export default function BillScreen() {
     const lowered = rows.some((r) => !r.blank && r.price < r.list_price);
     const mixed = new Set(rows.map((r) => r.price)).size > 1;   // buy X get Y inside one line
     const tag = rows.find((r) => r.offer_id)?.offer_id;
-    const bad = rows.some((r) => r.blank || r.price <= 0);
+    const bad = rows.some((r) => r.blank || r.zeroNotAllowed);
     return (
     <div key={l.key} className={`p-3.5 ${i < cart.length - 1 ? 'border-b border-line' : ''}`}>
       <div className="mb-3 flex items-center justify-between gap-3">
