@@ -1,8 +1,8 @@
 // FILE: oudane/app/more/page.js
 //
-// The owner's fifth phone tab. The phone bar holds at most five, so the two
-// screens that don't fit — Account and Messages — are offered here as a short
-// menu, Account first. Staff never see this: their fifth tab opens Account
+// The owner's fifth phone tab. The phone bar holds at most five, so the
+// screens that don't fit — Account, Messages, Offers — are offered here as a
+// short menu, Account first. Staff never see this: their fifth tab opens Account
 // directly, and the desktop sidebar lists both screens on its own.
 
 'use client';
@@ -31,7 +31,10 @@ export default function MorePage() {
       sub: me?.name ? `Signed in as ${me.name} · staff logins and passwords` : 'Sign out, staff logins and passwords',
     },
     // Owner-only, like the Messages screen and its RLS.
-    ...(me?.isOwner ? [{ href: '/messages', title: 'Messages', sub: 'Broadcasts to your customers' }] : []),
+    ...(me?.isOwner ? [
+      { href: '/messages', title: 'Messages', sub: 'Broadcasts to your customers' },
+      { href: '/offers', title: 'Offers', sub: 'Festival discounts, special prices, buy X get Y' },
+    ] : []),
   ];
 
   return (

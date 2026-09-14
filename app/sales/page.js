@@ -153,6 +153,22 @@ export default function SalesPage() {
 
   const soldBottles = topFragrances.reduce((s, [, n]) => s + n, 0);
 
+  // What discounts cost in the visible range: offers, and prices the owner
+  // approved below normal. Only bottles still standing count. A bottle typed
+  // below its offer price counts as owner-approved, not as the offer.
+  const discounts = useMemo(() => {
+    const byOffer = {};
+    let offers = 0, approved = 0, approvedBottles = 0;
+    rows.filter((r) => !r.is_reversal && !r.was_reversed
+      && r.list_price != null && Number(r.price) < Number(r.list_price))
+      .forEach((r) => {
+        const off = Number(r.list_price) - Number(r.price);
+        if (r.price_reason) { approved += off; approvedBottles += 1; }
+        else if (r.offer_name) { offers += off; byOffer[r.offer_name] = (byOffer[r.offer_name] || 0) + off; }
+      });
+    return { offers, approved, approvedBottles, byOffer: Object.entries(byOffer).sort((a, b) => b[1] - a[1]) };
+  }, [rows]);
+
   // Averages are over the VISIBLE RANGE, not today, because a single day's
   // average at 3-4 bills is noise. The tile says which range it covers.
   const average = useMemo(() => {
@@ -166,12 +182,14 @@ export default function SalesPage() {
   }, [bills]);
 
   function exportCsv() {
-    const head = ['Bill', 'Date', 'Customer', 'Phone', 'Fragrance', 'Size ml', 'Price', 'Payment', 'Reversal'];
+    const head = ['Bill', 'Date', 'Customer', 'Phone', 'Fragrance', 'Size ml', 'Price', 'Normal price', 'Offer', 'Price note', 'Payment', 'Reversal'];
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = rows.map((r) => [
       r.bill_number, new Date(r.sold_at).toLocaleString('en-IN'),
       r.customer_name, r.customer_phone, r.fragrance_name,
-      r.size_ml, r.price, r.payment_mode, r.is_reversal ? 'yes' : '',
+      r.size_ml, r.price, r.list_price, r.offer_name,
+      r.price_reason === 'owner_approved' ? 'owner approved' : '',
+      r.payment_mode, r.is_reversal ? 'yes' : '',
     ].map(q).join(','));
     const blob = new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' });
     const a = document.createElement('a');
@@ -200,6 +218,30 @@ export default function SalesPage() {
       </span>
       <span className="text-[13px] text-warn">{onlyFlagged ? 'show all' : 'view'}</span>
     </button>
+  ) : null;
+
+  const discountBox = isOwner && (discounts.offers > 0 || discounts.approved > 0) ? (
+    <div className="rounded-lg border border-line bg-surface p-3.5">
+      <p className="mb-1.5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted">
+        Discounts · {rangeLabel}
+      </p>
+      {discounts.offers > 0 && (
+        <p className="text-[15px] tabular-nums">
+          <span className="font-semibold">{rupees(discounts.offers)}</span> in offers
+          <span className="block text-[13px] text-muted">
+            {discounts.byOffer.map(([n, v]) => `${n} ${rupees(v)}`).join(' · ')}
+          </span>
+        </p>
+      )}
+      {discounts.approved > 0 && (
+        <p className={`text-[15px] tabular-nums ${discounts.offers > 0 ? 'mt-2' : ''}`}>
+          <span className="font-semibold">{rupees(discounts.approved)}</span> in owner-approved prices
+          <span className="block text-[13px] text-muted">
+            {discounts.approvedBottles} bottle{discounts.approvedBottles === 1 ? '' : 's'} typed below normal
+          </span>
+        </p>
+      )}
+    </div>
   ) : null;
 
   const topSellerTile = (
@@ -260,7 +302,10 @@ export default function SalesPage() {
           </>
         )}
 
-        <div className="grid grid-cols-3 gap-1 rounded-lg bg-surface-2 p-1">
+        <div
+          className="grid gap-1 rounded-lg bg-surface-2 p-1"
+          style={{ gridTemplateColumns: `repeat(${ranges.length}, minmax(0, 1fr))` }}
+        >
           {ranges.map(([k, label]) => (
             <button
               key={k} onClick={() => { setRange(k); setOnlyFlagged(false); }}
@@ -272,6 +317,8 @@ export default function SalesPage() {
             </button>
           ))}
         </div>
+
+        {discountBox}
 
         <div className="rounded-lg border border-line bg-surface">
           {loading && <p className="p-5 text-center text-[14px] text-muted">Loading…</p>}
@@ -382,6 +429,8 @@ export default function SalesPage() {
               </button>
             ))}
           </div>
+
+          {discountBox && <div className="mb-3.5 max-w-xl">{discountBox}</div>}
 
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
             {loading && <p className="p-6 text-center text-[14px] text-muted">Loading…</p>}
@@ -617,6 +666,10 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
       bill_id: it.bill_id,
       bill_number: it.bill_number,
       payment_mode: it.payment_mode,
+      // Mirrors the price: negative, so list and charged totals both net out.
+      list_price: it.list_price == null ? null : -Number(it.list_price),
+      offer_id: it.offer_id ?? null,
+      price_reason: it.price_reason ?? null,
       reverses_sale_id: it.id,
       reversal_reason: reason || 'other',
       returns_oil: returnsOil,
@@ -683,6 +736,14 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
               i < displayItems.length - 1 ? 'border-b border-line' : ''}`}>
               <span className={`flex-1 text-[15px] ${dead ? 'text-muted line-through' : ''}`}>
                 {it.fragrance_name} <span className="text-muted">· {it.size_ml}ml</span>
+                {!it.is_reversal && it.list_price != null && Number(it.price) < Number(it.list_price) && (
+                  <span className="block text-[13px] tabular-nums text-muted no-underline">
+                    <s>{rupees(it.list_price)}</s>
+                    {it.price_reason === 'owner_approved'
+                      ? <span className="text-warn"> · owner approved</span>
+                      : it.offer_name ? <span className="text-accent-deep"> · {it.offer_name}</span> : null}
+                  </span>
+                )}
                 {dead && reversalReason && (
                   <span className="ml-2 text-[12px] text-warn no-underline">
                     reversed: {reversalReason.replace(/_/g, ' ')}

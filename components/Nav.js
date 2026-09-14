@@ -29,9 +29,10 @@ const ITEMS = [
   { href: '/sales',        label: 'Sales',        count: 'flags' },
   { href: '/reservations', label: 'Reservations', count: 'reservations' },
   { href: '/messages',     label: 'Messages',     ownerOnly: true, desktopOnly: true },
+  { href: '/offers',       label: 'Offers',       ownerOnly: true, desktopOnly: true },
   {
     href: '/account', label: 'Account',
-    ownerPhone: { href: '/more', label: 'More', activeFor: ['/more', '/account', '/messages'] },
+    ownerPhone: { href: '/more', label: 'More', activeFor: ['/more', '/account', '/messages', '/offers'] },
   },
 ];
 

@@ -26,13 +26,15 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, cleanPhone, isValidPhone, DEFAULT_PRICES, SIZES } from '../lib/supabase';
+import { priceBill, isRunning, describeOffer } from '../lib/offers';
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const shortDate = (d) =>
   new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 
-const DRAFT_KEY = 'oudane.billDraft';
+// v2: cart lines carry listPrice + manual instead of a single price (offers).
+const DRAFT_KEY = 'oudane.billDraft.v2';
 
 const focusVisible = (name) =>
   [...document.querySelectorAll(`[data-focus="${name}"]`)].find((el) => el.offsetParent)?.focus();
@@ -82,8 +84,19 @@ export default function BillScreen() {
   const [flash, setFlash] = useState('');
   const [error, setError] = useState('');
 
-  const total = cart.reduce((s, l) => s + Number(l.price || 0) * l.qty, 0);
-  const bottles = cart.reduce((s, l) => s + l.qty, 0);
+  // Offers running today, the bill offer staff tapped, and whether a price typed
+  // below normal has the owner's approval. The owner billing needs no tap.
+  const [offers, setOffers] = useState([]);
+  const [billOfferId, setBillOfferId] = useState(null);
+  const [approved, setApproved] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
+
+  // Every bottle priced by lib/offers.js — the one place the rules live.
+  const priced = useMemo(() => priceBill(cart, offers, billOfferId), [cart, offers, billOfferId]);
+  const total = priced.reduce((s, r) => s + (r.blank ? 0 : r.price), 0);
+  const listTotal = priced.reduce((s, r) => s + r.list_price, 0);
+  const bottles = priced.length;
+  const needsApproval = priced.some((r) => r.needsApproval);
 
   // Both copies of the phone input exist; autoFocus would land on the hidden one.
   useEffect(() => { focusVisible('phone'); }, []);
@@ -98,6 +111,18 @@ export default function BillScreen() {
         .order('name');
       if (e1) { setError(`Could not load fragrances (${e1.message}). Reload the page.`); return; }
       setFragrances(frs || []);
+
+      // Offers fail soft: without them the bill still works at normal prices.
+      const [{ data: offs }, { data: sess }] = await Promise.all([
+        supabase.from('offers').select('*').eq('active', true),
+        supabase.auth.getSession(),
+      ]);
+      setOffers((offs || []).filter((o) => isRunning(o)));
+      const uid = sess?.session?.user?.id;
+      if (uid) {
+        const { data: st } = await supabase.from('staff').select('is_owner').eq('id', uid).maybeSingle();
+        setIsOwner(!!st?.is_owner);
+      }
 
       // Counted client-side rather than in a view: ~100 rows a month, and it
       // saves a migration. Ranks by what actually sells, so it self-corrects.
@@ -142,7 +167,7 @@ export default function BillScreen() {
       setCart([{
         key: Date.now() + Math.random(),
         fragranceId: f.id, name: f.name,
-        size, price: priceFor(f, size), qty: 1,
+        size, listPrice: priceFor(f, size), manual: null, qty: 1,
       }]);
     }
     setReservation({ id, fragranceId, size, name: f?.name || null });
@@ -163,6 +188,7 @@ export default function BillScreen() {
       if (d) {
         setPhone(d.phone || ''); setName(d.name || ''); setDeclined(!!d.declined);
         setCart(d.cart || []); setReservation(d.reservation || null);
+        setBillOfferId(d.billOfferId || null);
         if (d.saleDate && d.saleDate !== todayISO()) { setSaleDate(d.saleDate); setShowDate(true); }
       }
     } catch { /* storage blocked or corrupt: start clean */ }
@@ -174,9 +200,9 @@ export default function BillScreen() {
     const empty = !phone && !declined && cart.length === 0 && !reservation && saleDate === todayISO();
     try {
       if (empty) sessionStorage.removeItem(DRAFT_KEY);
-      else sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ phone, name, declined, cart, reservation, saleDate }));
+      else sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ phone, name, declined, cart, reservation, saleDate, billOfferId }));
     } catch {}
-  }, [draftReady, phone, name, declined, cart, reservation, saleDate]);
+  }, [draftReady, phone, name, declined, cart, reservation, saleDate, billOfferId]);
 
   // ---- customer lookup once ten digits are in ----------------------------
   // Waits for typing to pause. cleanPhone keeps the last ten digits so a pasted
@@ -248,15 +274,16 @@ export default function BillScreen() {
     setCart((prev) => [...prev, {
       key: Date.now() + Math.random(),
       fragranceId: f.id, name: f.name,
-      size: 50, price: priceFor(f, 50), qty: 1,
+      size: 50, listPrice: priceFor(f, 50), manual: null, qty: 1,
     }]);
   }
 
+  // A new size is a new normal price, so any hand-typed price is dropped.
   function setSize(key, size) {
     setCart((prev) => prev.map((l) => {
       if (l.key !== key) return l;
       const f = fragrances.find((x) => x.id === l.fragranceId);
-      return { ...l, size, price: priceFor(f, size) };
+      return { ...l, size, listPrice: priceFor(f, size), manual: null };
     }));
   }
 
@@ -267,29 +294,37 @@ export default function BillScreen() {
                                : prev.map((l) => l.key === key ? { ...l, qty } : l));
   }
 
-  function setPrice(key, price) {
-    setCart((prev) => prev.map((l) => l.key === key ? { ...l, price } : l));
+  // Any change to a typed price withdraws an earlier approval: the owner said
+  // yes to a price, not to whatever gets typed next.
+  function setPrice(key, typed) {
+    setApproved(false);
+    setCart((prev) => prev.map((l) => l.key === key ? { ...l, manual: typed } : l));
   }
 
   function resetAll() {
     setPhone(''); setEditingPhone(true); setCustomer(null); setLookedUp(''); setHistory([]);
     setName(''); setDeclined(false); setCart([]); setQuery('');
     setSaleDate(todayISO()); setShowDate(false); setError('');
-    setReservation(null);
+    setReservation(null); setBillOfferId(null); setApproved(false);
     setTimeout(() => focusVisible('phone'));
   }
 
   // A blank or zero price would record a free bottle nobody can edit later.
-  const pricesOk = cart.every((l) => Number(l.price) > 0);
+  const pricesOk = !priced.some((r) => r.blank || r.price <= 0);
   const phoneReady = isValidPhone(phone) && lookedUp === phone;
-  const canSave = bottles > 0 && pricesOk && (declined || phoneReady) && !saving;
+  const approvalOk = !needsApproval || approved || isOwner;
+  const canSave = bottles > 0 && pricesOk && approvalOk && (declined || phoneReady) && !saving;
 
   // Names whatever is still missing, so disabled pay buttons never look broken.
   const blocker = bottles === 0 ? 'Tap a fragrance to start'
     : !declined && !isValidPhone(phone) ? 'Enter the phone number, or tap "No number"'
     : !declined && !phoneReady ? 'Checking the number…'
     : !pricesOk ? 'A line has no price'
+    : !approvalOk ? 'A price is below normal — confirm the owner approved it'
     : '';
+
+  const billOffers = offers.filter((o) => o.kind !== 'special_price');
+  const fragranceName = (id) => fragrances.find((f) => f.id === id)?.name;
 
   // ---- save ---------------------------------------------------------------
   async function save(paymentMode) {
@@ -327,22 +362,25 @@ export default function BillScreen() {
         ? new Date().toISOString()
         : new Date(`${saleDate}T12:00:00`).toISOString();
 
-      // quantity N becomes N rows: the oil trigger fires once per bottle
-      const rows = [];
-      cart.forEach((l) => {
-        for (let i = 0; i < l.qty; i++) {
-          rows.push({
-            customer_id: customerId,
-            fragrance_id: l.fragranceId,
-            size_ml: l.size,
-            price: Number(l.price),
-            bill_id: billId,
-            bill_number: bn,
-            payment_mode: paymentMode,
-            sold_at: soldAt,
-            created_by: staffId,
-          });
-        }
+      // One row per bottle (the oil trigger fires once each), priced by
+      // lib/offers.js. list_price and offer_id or price_reason explain any
+      // discount; the database refuses a lowered price that has neither.
+      const rows = priced.map((r) => {
+        const l = cart.find((x) => x.key === r.key);
+        return {
+          customer_id: customerId,
+          fragrance_id: l.fragranceId,
+          size_ml: l.size,
+          price: r.price,
+          list_price: r.list_price,
+          offer_id: r.offer_id,
+          price_reason: r.needsApproval ? 'owner_approved' : null,
+          bill_id: billId,
+          bill_number: bn,
+          payment_mode: paymentMode,
+          sold_at: soldAt,
+          created_by: staffId,
+        };
       });
 
       const { data: saved, error: saleErr } = await supabase
@@ -482,14 +520,59 @@ export default function BillScreen() {
   );
 
   const billSummary = (
-    <div className="mb-3 flex items-baseline justify-between gap-3">
-      <span className={`text-[14px] ${blocker && bottles > 0 ? 'font-medium text-text' : 'text-muted'}`}>
-        {blocker || `${bottles} bottle${bottles === 1 ? '' : 's'}${declined ? ' · no number' : ''}`
-          + (saleDate !== todayISO() ? ` · dated ${shortDate(`${saleDate}T12:00:00`)}` : '')}
-      </span>
-      <span className="text-[24px] font-semibold tabular-nums">{rupees(total)}</span>
-    </div>
+    <>
+      {/* Staff only: the owner billing is the approval. The tap is recorded on
+          every lowered bottle as price_reason = owner_approved, with the staff
+          member's name on the sale. */}
+      {needsApproval && !isOwner && (
+        <button
+          onClick={() => setApproved(!approved)} aria-pressed={approved}
+          className={`mb-3 min-h-12 w-full rounded-lg border px-4 py-2 text-left text-[14px] font-medium transition-colors ${
+            approved ? 'border-text bg-surface-2 text-text' : 'border-warn/50 bg-warn/[0.06] text-warn'
+          }`}
+        >
+          {approved
+            ? 'Owner approved the lowered price — tap to undo'
+            : 'A price is below normal. Tap to confirm the owner approved it'}
+        </button>
+      )}
+      <div className="mb-3 flex items-baseline justify-between gap-3">
+        <span className={`text-[14px] ${blocker && bottles > 0 ? 'font-medium text-text' : 'text-muted'}`}>
+          {blocker || `${bottles} bottle${bottles === 1 ? '' : 's'}${declined ? ' · no number' : ''}`
+            + (listTotal > total ? ` · ${rupees(listTotal - total)} off` : '')
+            + (saleDate !== todayISO() ? ` · dated ${shortDate(`${saleDate}T12:00:00`)}` : '')}
+        </span>
+        <span className="text-[24px] font-semibold tabular-nums">{rupees(total)}</span>
+      </div>
+    </>
   );
+
+  // Bill offers running today. One at a time: tapping another swaps it, tapping
+  // the chosen one removes it. Special prices need no tap — they are the price.
+  const offerPicker = billOffers.length > 0 && cart.length > 0 ? (
+    <section>
+      <p className={label}>Offers today</p>
+      <div className="flex flex-wrap gap-2">
+        {billOffers.map((o) => {
+          const on = billOfferId === o.id;
+          return (
+            <button
+              key={o.id} aria-pressed={on}
+              onClick={() => { setBillOfferId(on ? null : o.id); setApproved(false); }}
+              className={`min-h-12 rounded-lg border px-4 py-2 text-left transition-colors ${
+                on ? 'border-text bg-text text-paper' : 'border-line bg-surface text-text hover:bg-surface-2'
+              }`}
+            >
+              <span className="block text-[15px] font-semibold">{o.name}</span>
+              <span className={`block text-[13px] ${on ? 'text-paper/80' : 'text-muted'}`}>
+                {describeOffer(o, o.fragrance_id ? fragranceName(o.fragrance_id) : null)}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  ) : null;
 
   // Tells staff this bill is attached to a reservation, and gives them a way
   // out: if the customer changes their mind and buys something else, marking
@@ -576,24 +659,44 @@ export default function BillScreen() {
     </div>
   );
 
-  const cartLines = cart.map((l, i) => (
+  const offerName = (id) => offers.find((o) => o.id === id)?.name;
+
+  const cartLines = cart.map((l, i) => {
+    const rows = priced.filter((r) => r.key === l.key);
+    const unit = l.manual ?? String(rows[0]?.price ?? l.listPrice);
+    const lineTotal = rows.reduce((s, r) => s + (r.blank ? 0 : r.price), 0);
+    const lowered = rows.some((r) => !r.blank && r.price < r.list_price);
+    const mixed = new Set(rows.map((r) => r.price)).size > 1;   // buy X get Y inside one line
+    const tag = rows.find((r) => r.offer_id)?.offer_id;
+    const bad = rows.some((r) => r.blank || r.price <= 0);
+    return (
     <div key={l.key} className={`p-3.5 ${i < cart.length - 1 ? 'border-b border-line' : ''}`}>
       <div className="mb-3 flex items-center justify-between gap-3">
         <span className="min-w-0 text-[16px] font-medium">
           {l.name}
-          {l.qty > 1 && (
+          {/* The normal price stays visible, struck, whenever this line is cheaper. */}
+          {lowered && (
             <span className="block text-[13px] font-normal tabular-nums text-muted">
-              {l.qty} × {rupees(l.price)} = {rupees(Number(l.price || 0) * l.qty)}
+              <s>{rupees(l.listPrice)}</s>
+              {tag ? <span className="text-accent-deep"> · {offerName(tag)}</span>
+                : rows.some((r) => r.needsApproval) ? <span className="text-warn"> · typed below normal</span> : null}
+            </span>
+          )}
+          {(l.qty > 1 || mixed) && (
+            <span className="block text-[13px] font-normal tabular-nums text-muted">
+              {mixed
+                ? `${rows.map((r) => rupees(r.price)).join(' + ')} = ${rupees(lineTotal)}`
+                : `${l.qty} × ${rupees(rows[0]?.price)} = ${rupees(lineTotal)}`}
             </span>
           )}
         </span>
         {/* Bordered so it reads as editable; red when empty so it can't slip through. */}
         <label className={`flex h-12 shrink-0 items-center rounded-lg border bg-surface pl-3 text-[16px] font-medium tabular-nums transition-colors focus-within:border-accent-deep ${
-          Number(l.price) > 0 ? 'border-line' : 'border-warn'
+          bad ? 'border-warn' : 'border-line'
         }`}>
           <span className="text-muted">₹</span>
           <input
-            type="tel" inputMode="numeric" value={l.price}
+            type="tel" inputMode="numeric" value={unit}
             aria-label={`Price for one ${l.name} ${l.size}ml`}
             onChange={(e) => setPrice(l.key, e.target.value.replace(/\D/g, ''))}
             className="w-[4.5rem] bg-transparent py-3 pl-1 pr-3 outline-none"
@@ -636,7 +739,8 @@ export default function BillScreen() {
         </div>
       </div>
     </div>
-  ));
+    );
+  });
 
   const historyRows = history.slice(0, 6).map((h) => (
     <div key={h.id} className="flex items-baseline justify-between border-b border-line px-[18px] py-2.5">
@@ -706,6 +810,8 @@ export default function BillScreen() {
             <p className="text-[14px] text-muted">No fragrance matches that.</p>
           )}
         </section>
+
+        {offerPicker}
 
         {cart.length > 0 && (
           <section>
@@ -817,6 +923,7 @@ export default function BillScreen() {
 
           <div className="min-h-0 flex-1 overflow-y-auto">
             {reservationBanner && <div className="p-3.5 pb-0">{reservationBanner}</div>}
+            {offerPicker && <div className="p-3.5 pb-1">{offerPicker}</div>}
             {cart.length > 0 ? cartLines : (
               <p className="px-[18px] py-8 text-center text-[14px] text-muted">
                 Tap a fragrance to start.
