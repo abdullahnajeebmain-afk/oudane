@@ -37,6 +37,16 @@ const KINDS = [
 
 const shortDate = (d) =>
   new Date(`${d}T12:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+const addDays = (iso, n) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+// How long an ended offer stays listed before it drops off on its own.
+const ENDED_DAYS = 30;
+// The day an ended offer ended: when it was ended early, else its end date.
+const endedOn = (o) => (!o.active ? (o.ended_at || '').slice(0, 10) || o.ends_on : o.ends_on);
 
 function plainError(e) {
   const msg = e?.message || '';
@@ -50,18 +60,22 @@ export default function OffersPage() {
   const [fragrances, setFragrances] = useState([]);
   const [isOwner, setIsOwner] = useState(false);
   const [status, setStatus] = useState('loading');
-  // null = the list; {} = a new offer; an offer row = editing that offer.
+  // null = the list; otherwise { offer, mode: 'new' | 'edit' | 'restart' }.
   const [editing, setEditing] = useState(null);
   const [notice, setNotice] = useState('');
+  // Offers a sale already points at: these can be removed from the list, never deleted.
+  const [usedIds, setUsedIds] = useState(new Set());
 
   async function load() {
-    const [{ data: offs, error }, { data: frs }] = await Promise.all([
+    const [{ data: offs, error }, { data: frs }, { data: used }] = await Promise.all([
       supabase.from('offers').select('*').order('starts_on', { ascending: false }),
       supabase.from('fragrances').select('id,name,price_50,price_100').eq('active', true).order('name'),
+      supabase.from('sales').select('offer_id').not('offer_id', 'is', null),
     ]);
     if (error) { setStatus('failed'); return; }
     setOffers(offs || []);
     setFragrances(frs || []);
+    setUsedIds(new Set((used || []).map((r) => r.offer_id)));
     setStatus('ready');
   }
 
@@ -80,26 +94,37 @@ export default function OffersPage() {
   const groups = useMemo(() => ({
     running: offers.filter((o) => isRunning(o, today)),
     upcoming: offers.filter((o) => o.active && o.starts_on > today),
-    ended: offers.filter((o) => !o.active || (o.ends_on && o.ends_on < today)).slice(0, 10),
+    // An ended offer stays listed for 30 days after it ended, then drops off
+    // on its own. Removed ones (hidden) never show.
+    ended: offers
+      .filter((o) => !o.hidden && (!o.active || (o.ends_on && o.ends_on < today)))
+      .filter((o) => { const d = endedOn(o); return !d || d >= addDays(today, -ENDED_DAYS); })
+      .sort((a, b) => (endedOn(b) || '').localeCompare(endedOn(a) || '')),
   }), [offers, today]);
 
   const nameOf = (id) => fragrances.find((f) => f.id === id)?.name;
 
   if (editing) {
+    const { offer, mode } = editing;
     return (
       <Shell>
         <OfferForm
-          key={editing.id || 'new'}
-          initial={editing.id ? editing : null}
+          key={`${mode}-${offer?.id || 'new'}`}
+          initial={offer} mode={mode}
           fragrances={fragrances}
           onCancel={() => setEditing(null)}
-          onSaved={(name, updated) => { setEditing(null); setNotice(`${name} ${updated ? 'updated' : 'saved'}.`); load(); }}
+          onSaved={(name) => {
+            setEditing(null);
+            setNotice(`${name} ${mode === 'restart' ? 'restarted' : mode === 'edit' ? 'updated' : 'saved'}.`);
+            load();
+          }}
         />
       </Shell>
     );
   }
 
-  const startEdit = (o) => { setNotice(''); setEditing(o); };
+  const open = (offer, mode) => { setNotice(''); setEditing({ offer, mode }); };
+  const startEdit = (o) => open(o, 'edit');
 
   return (
     <Shell>
@@ -107,7 +132,7 @@ export default function OffersPage() {
       <header className="flex items-center justify-between gap-3">
         <h1 className="text-[22px] font-semibold tracking-tight desk:tracking-[-0.02em]">Offers</h1>
         {isOwner && (
-          <button onClick={() => startEdit({})} className={`h-12 shrink-0 px-4 ${secondary}`}>
+          <button onClick={() => open(null, 'new')} className={`h-12 shrink-0 px-4 ${secondary}`}>
             New offer
           </button>
         )}
@@ -137,7 +162,9 @@ export default function OffersPage() {
               onEdit={startEdit} />
           )}
           {groups.ended.length > 0 && (
-            <OfferList title="Ended" list={groups.ended} nameOf={nameOf} ended />
+            <OfferList title="Ended" list={groups.ended} nameOf={nameOf} ended canEnd={isOwner}
+              onChanged={load} onRestart={(o) => open(o, 'restart')} usedIds={usedIds}
+              onRemoved={(msg) => { setNotice(msg); load(); }} />
           )}
           {!isOwner && (
             <p className="text-[13px] text-muted">Offers are set by the owner. Running ones appear on the bill.</p>
@@ -156,7 +183,7 @@ function Shell({ children }) {
   );
 }
 
-function OfferList({ title, list, nameOf, canEnd, onChanged, onEdit, ended, empty }) {
+function OfferList({ title, list, empty, ...rowProps }) {
   return (
     <section>
       <p className={label}>{title}{list.length > 0 ? ` · ${list.length}` : ''}</p>
@@ -164,26 +191,47 @@ function OfferList({ title, list, nameOf, canEnd, onChanged, onEdit, ended, empt
         <p className="rounded-xl border border-line bg-surface p-4 text-[14px] text-muted">{empty}</p>
       ) : (
         <div className="divide-y divide-line rounded-xl border border-line bg-surface">
-          {list.map((o) => (
-            <OfferRow key={o.id} offer={o} nameOf={nameOf} canEnd={canEnd} onChanged={onChanged} onEdit={onEdit} ended={ended} />
-          ))}
+          {list.map((o) => <OfferRow key={o.id} offer={o} {...rowProps} />)}
         </div>
+      )}
+      {rowProps.ended && (
+        <p className="mt-2 text-[13px] text-muted">
+          Ended offers leave this list {ENDED_DAYS} days after they end.
+        </p>
       )}
     </section>
   );
 }
 
-function OfferRow({ offer: o, nameOf, canEnd, onChanged, onEdit, ended }) {
-  const [confirming, setConfirming] = useState(false);
+function OfferRow({ offer: o, nameOf, canEnd, onChanged, onEdit, onRestart, onRemoved, usedIds, ended }) {
+  const [confirming, setConfirming] = useState(null);   // null | 'end' | 'remove'
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const used = !!usedIds?.has(o.id);
 
   async function end() {
     setBusy(true); setErr('');
-    const { data, error } = await supabase.from('offers').update({ active: false }).eq('id', o.id).select('id');
+    const { data, error } = await supabase.from('offers')
+      .update({ active: false, ended_at: new Date().toISOString() }).eq('id', o.id).select('id');
     setBusy(false);
     if (error || !data?.length) { setErr(error ? plainError(error) : 'Not saved — only the owner can end an offer.'); return; }
     onChanged();
+  }
+
+  // A sale that used this offer must keep pointing at it, so a used offer is
+  // only hidden. If a sale used it since the list loaded, the delete is refused
+  // by the foreign key and it is hidden instead.
+  async function remove() {
+    setBusy(true); setErr('');
+    if (!used) {
+      const { data, error } = await supabase.from('offers').delete().eq('id', o.id).select('id');
+      if (!error && data?.length) { setBusy(false); onRemoved(`${o.name} deleted permanently.`); return; }
+      if (error && !/foreign key|violates/i.test(error.message)) { setBusy(false); setErr(plainError(error)); return; }
+    }
+    const { data, error } = await supabase.from('offers').update({ hidden: true }).eq('id', o.id).select('id');
+    setBusy(false);
+    if (error || !data?.length) { setErr(error ? plainError(error) : 'Not saved — only the owner can remove an offer.'); return; }
+    onRemoved(`${o.name} removed from the list. Bills that used it still show its name.`);
   }
 
   const dates = `${shortDate(o.starts_on)} – ${o.ends_on ? shortDate(o.ends_on) : 'no end date'}`;
@@ -192,23 +240,48 @@ function OfferRow({ offer: o, nameOf, canEnd, onChanged, onEdit, ended }) {
     <div className="p-4">
       <p className={`text-[16px] font-semibold ${ended ? 'text-muted' : ''}`}>{o.name}</p>
       <p className="text-[14px] text-text">{describeOffer(o, o.fragrance_id ? nameOf(o.fragrance_id) : null)}</p>
-      <p className="text-[13px] tabular-nums text-muted">{!o.active ? `Ended early · ${dates}` : dates}</p>
+      <p className="text-[13px] tabular-nums text-muted">
+        {ended
+          ? `Ended ${endedOn(o) ? shortDate(endedOn(o)) : ''} · leaves this list ${endedOn(o) ? shortDate(addDays(endedOn(o), ENDED_DAYS)) : 'soon'}`
+          : dates}
+      </p>
       {err && <p className="mt-2 text-[13px] text-warn" role="alert">{err}</p>}
-      {canEnd && !ended && (
-        confirming ? (
-          <div className="mt-3 grid grid-cols-2 gap-2">
-            <button onClick={() => setConfirming(false)} className={`h-12 ${secondary}`}>Keep it</button>
-            <button onClick={end} disabled={busy}
+
+      {canEnd && confirming && (
+        <div className="mt-3 rounded-lg border border-warn/40 bg-warn/[0.06] p-3">
+          <p className="mb-2.5 text-[14px] text-text">
+            {confirming === 'end'
+              ? `End ${o.name} now? It stops applying to bills straight away.`
+              : used
+                ? `Remove ${o.name} from this list? Bills that used it still show its name — it can’t be deleted because a sale used it.`
+                : `Delete ${o.name} permanently? No bill has used it. This can’t be undone.`}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button onClick={() => setConfirming(null)} className={`h-12 ${secondary}`}>Keep it</button>
+            <button onClick={confirming === 'end' ? end : remove} disabled={busy}
               className="h-12 rounded-lg bg-warn text-[15px] font-semibold text-paper transition-colors disabled:opacity-60">
-              {busy ? 'Saving…' : 'End now'}
+              {busy ? 'Saving…' : confirming === 'end' ? 'End now' : used ? 'Remove' : 'Delete'}
             </button>
           </div>
-        ) : (
-          <div className="mt-3 flex gap-2">
-            <button onClick={() => onEdit(o)} className={`h-11 px-4 ${secondary}`}>Edit</button>
-            <button onClick={() => setConfirming(true)} className={`h-11 px-4 ${secondary}`}>End offer</button>
-          </div>
-        )
+        </div>
+      )}
+
+      {canEnd && !confirming && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {ended ? (
+            <>
+              <button onClick={() => onRestart(o)} className={`h-11 px-4 ${secondary}`}>Restart</button>
+              <button onClick={() => setConfirming('remove')} className={`h-11 px-4 ${secondary}`}>
+                {used ? 'Remove from list' : 'Delete permanently'}
+              </button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => onEdit(o)} className={`h-11 px-4 ${secondary}`}>Edit</button>
+              <button onClick={() => setConfirming('end')} className={`h-11 px-4 ${secondary}`}>End offer</button>
+            </>
+          )}
+        </div>
       )}
     </div>
   );
@@ -228,7 +301,10 @@ function Field({ label: text, children, hint }) {
 // New offer when `initial` is null, otherwise edits that offer. Everything can
 // change: sales already billed stored the price they were charged, so only
 // future bills use the new terms.
-function OfferForm({ initial, fragrances, onCancel, onSaved }) {
+// mode 'restart' is an edit of an ended offer that starts today with no end
+// date (both changeable) and, on save, runs again.
+function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, onCancel, onSaved }) {
+  const restart = mode === 'restart';
   const str = (v, fallback) => (v === null || v === undefined ? fallback : String(Number(v)));
   const [kind, setKind] = useState(initial?.kind || 'bill_percent');
   const [name, setName] = useState(initial?.name || '');
@@ -238,8 +314,8 @@ function OfferForm({ initial, fragrances, onCancel, onSaved }) {
   const [price, setPrice] = useState(str(initial?.price, ''));
   const [buyQty, setBuyQty] = useState(str(initial?.buy_qty, '2'));
   const [getQty, setGetQty] = useState(str(initial?.get_qty, '1'));
-  const [startsOn, setStartsOn] = useState(initial?.starts_on || todayISO());
-  const [endsOn, setEndsOn] = useState(initial?.ends_on || '');
+  const [startsOn, setStartsOn] = useState((!restart && initial?.starts_on) || todayISO());
+  const [endsOn, setEndsOn] = useState((!restart && initial?.ends_on) || '');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
 
@@ -272,6 +348,7 @@ function OfferForm({ initial, fragrances, onCancel, onSaved }) {
       price: kind === 'special_price' ? Number(price) : null,
       buy_qty: kind === 'buy_x_get_y' ? Number(buyQty) : null,
       get_qty: kind === 'buy_x_get_y' ? Number(getQty) : null,
+      ...(restart && { active: true, hidden: false, ended_at: null }),
     };
     let error;
     if (initial) {
@@ -295,12 +372,16 @@ function OfferForm({ initial, fragrances, onCancel, onSaved }) {
   return (
     <>
       <header className="flex items-center justify-between gap-3">
-        <h1 className="text-[22px] font-semibold tracking-tight">{initial ? 'Edit offer' : 'New offer'}</h1>
+        <h1 className="text-[22px] font-semibold tracking-tight">
+          {restart ? 'Restart offer' : initial ? 'Edit offer' : 'New offer'}
+        </h1>
         <button onClick={onCancel} className={`h-12 px-5 ${secondary}`}>Cancel</button>
       </header>
       {initial && (
         <p className="text-[13px] text-muted">
-          Changes apply to bills from now on. Sales already billed keep the price they were charged.
+          {restart
+            ? 'Check the terms and dates, then restart. It runs from the start date below. Sales already billed keep the price they were charged.'
+            : 'Changes apply to bills from now on. Sales already billed keep the price they were charged.'}
         </p>
       )}
 
@@ -400,7 +481,7 @@ function OfferForm({ initial, fragrances, onCancel, onSaved }) {
           {problem || `Customers get: ${preview}`}
         </p>
         <button onClick={save} disabled={busy || !!problem} className={`h-14 w-full ${primary}`}>
-          {busy ? 'Saving…' : initial ? 'Save changes' : 'Save offer'}
+          {busy ? 'Saving…' : restart ? 'Restart offer' : initial ? 'Save changes' : 'Save offer'}
         </button>
       </div>
     </>
