@@ -14,15 +14,10 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import BackToMore from '../../components/BackToMore';
-
-const label = 'mb-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted';
-const input =
-  'w-full rounded-lg border border-line bg-surface px-4 py-3 text-base outline-none transition-colors focus:border-accent';
-const primary =
-  'rounded-lg bg-accent px-5 py-3 text-[15px] font-semibold text-text transition-colors disabled:opacity-50';
-const secondary =
-  'rounded-lg border border-line bg-surface px-4 py-3 text-[15px] font-medium text-text transition-colors hover:bg-surface-2';
+import {
+  Badge, Banner, Button, Card, Field, List, PageHeader, SectionHeader, TextInput,
+} from '../../components/ui';
+import { IconPlus } from '../../components/icons';
 
 async function staffApi(payload) {
   const { data } = await supabase.auth.getSession();
@@ -39,6 +34,10 @@ async function staffApi(payload) {
   return body;
 }
 
+// Names are shown as the owner typed them, first letter up, so "osama" and
+// "Abdullah" sit together in one list.
+const display = (n) => (n ? n.charAt(0).toUpperCase() + n.slice(1) : '');
+
 export default function Page() {
   const [me, setMe] = useState(null);
 
@@ -54,24 +53,19 @@ export default function Page() {
 
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-      <div className="space-y-6 desk:max-w-xl">
-        <BackToMore show={me?.isOwner} />
-        <h1 className="text-[22px] font-semibold tracking-tight desk:text-[23px] desk:tracking-[-0.02em]">
-          Account
-        </h1>
+      <div className="space-y-6 desk:mx-auto desk:max-w-3xl">
+        <PageHeader title="Account" back={me?.isOwner ? '/more' : undefined} backLabel="Back to More" backPhoneOnly />
 
-        <section>
-          <h2 className={label}>Signed in</h2>
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface p-4">
-            <div className="min-w-0">
-              <p className="truncate text-[16px] font-medium">{me?.name || ' '}</p>
-              <p className="truncate text-[13px] text-muted">{me?.email || ' '}</p>
-            </div>
-            <button onClick={() => supabase.auth.signOut()} className={`shrink-0 whitespace-nowrap ${secondary}`}>
-              Sign out
-            </button>
-          </div>
-        </section>
+        <Card className="flex items-center gap-3">
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-subtle text-body font-semibold uppercase text-fg-secondary">
+            {(me?.name || '·').slice(0, 1)}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body font-semibold">{display(me?.name) || ' '}</span>
+            <span className="block truncate text-small text-fg-muted">{me?.email || ' '}</span>
+          </span>
+          <Button tone="secondary" onClick={() => supabase.auth.signOut()}>Sign out</Button>
+        </Card>
 
         {me?.isOwner && <StaffSection />}
       </div>
@@ -81,9 +75,11 @@ export default function Page() {
 
 function StaffSection() {
   const [staff, setStaff] = useState([]);
-  const [resetting, setResetting] = useState(null); // staff id with the form open
+  const [openId, setOpenId] = useState(null);     // staff row with its password form open
+  const [confirmId, setConfirmId] = useState(null); // staff row asking "deactivate?"
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
+  const [adding, setAdding] = useState(false);
 
   async function load() {
     try {
@@ -95,7 +91,6 @@ function StaffSection() {
 
   useEffect(() => { load(); }, []);
 
-  // No confirm step: reactivating is one tap on the same row.
   async function toggle(s) {
     setBusyId(s.id); setError('');
     try {
@@ -104,51 +99,61 @@ function StaffSection() {
     } catch (err) {
       setError(err.message);
     }
-    setBusyId(null);
+    setBusyId(null); setConfirmId(null);
   }
 
   return (
-    <>
-      <section>
-        <h2 className={label}>Staff</h2>
-        {error && <p className="mb-2 text-[13px] text-warn">{error}</p>}
-        <div className="divide-y divide-line rounded-xl border border-line bg-surface">
-          {staff.map((s) => (
-            <div key={s.id} className="p-4">
-              <p className={`truncate text-[16px] font-medium ${s.active ? '' : 'text-muted'}`}>{s.name}</p>
-              <p className="text-[13px] text-muted">
-                {s.is_owner ? 'Owner' : s.active ? 'Staff' : 'Staff · Deactivated, cannot sign in'}
-              </p>
-              {!s.is_owner && resetting !== s.id && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {s.active && (
-                    <button onClick={() => setResetting(s.id)} className={secondary}>
-                      Set new password
-                    </button>
-                  )}
-                  <button
-                    onClick={() => toggle(s)} disabled={busyId === s.id}
-                    className={s.active
-                      ? 'rounded-lg border border-warn/40 bg-warn/[0.06] px-4 py-3 text-[15px] font-medium text-warn transition-colors hover:bg-warn/10 disabled:opacity-50'
-                      : `${secondary} disabled:opacity-50`}
+    <section>
+      <SectionHeader
+        title="Staff" count={staff.length || null}
+        action={!adding && <Button tone="secondary" size="sm" icon={IconPlus} onClick={() => setAdding(true)}>Add staff</Button>}
+      />
+      {error && <Banner tone="critical" title="Something went wrong" className="mb-3">{error}</Banner>}
+
+      {adding && <AddStaff onAdded={load} onClose={() => setAdding(false)} />}
+
+      <List>
+        {staff.map((s) => (
+          <li key={s.id} className="px-4 py-3">
+            <div className="flex min-h-10 items-center gap-3">
+              <span className="min-w-0 flex-1">
+                <span className={`block truncate text-body font-medium desk:text-body-sm ${s.active ? '' : 'text-fg-muted'}`}>
+                  {display(s.name)}
+                </span>
+                <span className="block text-small text-fg-muted">{s.is_owner ? 'Owner' : 'Staff'}</span>
+              </span>
+              {!s.is_owner && !s.active && <Badge>Deactivated</Badge>}
+              {!s.is_owner && openId !== s.id && confirmId !== s.id && (
+                <span className="flex shrink-0 gap-2">
+                  {s.active && <Button tone="secondary" size="sm" onClick={() => setOpenId(s.id)}>Set password</Button>}
+                  <Button
+                    tone={s.active ? 'destructive-soft' : 'secondary'} size="sm" disabled={busyId === s.id}
+                    onClick={() => (s.active ? setConfirmId(s.id) : toggle(s))}
                   >
                     {busyId === s.id ? 'Saving…' : s.active ? 'Deactivate' : 'Reactivate'}
-                  </button>
-                </div>
-              )}
-              {resetting === s.id && (
-                <SetPassword person={s} onDone={() => setResetting(null)} />
+                  </Button>
+                </span>
               )}
             </div>
-          ))}
-        </div>
-        <p className="mt-2 text-[13px] text-muted">
-          Your own password: sign out, then use Forgot password.
-        </p>
-      </section>
 
-      <AddStaff onAdded={load} />
-    </>
+            {confirmId === s.id && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-control bg-subtle p-3">
+                <p className="text-body-sm">{display(s.name)} won’t be able to sign in. You can reactivate them later.</p>
+                <span className="flex gap-2">
+                  <Button tone="secondary" size="sm" onClick={() => setConfirmId(null)}>Keep</Button>
+                  <Button tone="destructive" size="sm" disabled={busyId === s.id} onClick={() => toggle(s)}>
+                    {busyId === s.id ? 'Saving…' : 'Deactivate'}
+                  </Button>
+                </span>
+              </div>
+            )}
+
+            {openId === s.id && <SetPassword person={s} onDone={() => setOpenId(null)} />}
+          </li>
+        ))}
+      </List>
+      <p className="mt-2 text-small text-fg-muted">To change your own password, sign out and use Forgot password.</p>
+    </section>
   );
 }
 
@@ -160,6 +165,7 @@ function SetPassword({ person, onDone }) {
 
   async function save(e) {
     e.preventDefault();
+    if (password.length < 8) { setError('Use at least 8 characters.'); return; }
     setBusy(true); setError('');
     try {
       await staffApi({ action: 'set_password', id: person.id, password });
@@ -172,32 +178,31 @@ function SetPassword({ person, onDone }) {
 
   if (saved) {
     return (
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <p className="text-[14px] text-ok">Saved. {person.name} signs in with the new password.</p>
-        <button onClick={onDone} className={secondary}>Done</button>
+      <div className="mt-3">
+        <Banner tone="success" title="Password saved" action={<Button size="sm" onClick={onDone}>Done</Button>}>
+          {display(person.name)} signs in with the new password.
+        </Banner>
       </div>
     );
   }
 
   return (
-    <form onSubmit={save} className="mt-3 space-y-2">
-      <input
-        type="text" value={password} onChange={(e) => setPassword(e.target.value)}
-        placeholder={`New password for ${person.name}`} autoComplete="off" spellCheck={false}
-        minLength={8} required autoFocus className={input}
-      />
-      {error && <p className="text-[13px] text-warn">{error}</p>}
-      <div className="flex gap-2">
-        <button type="submit" disabled={busy} className={primary}>
-          {busy ? 'Saving…' : 'Save password'}
-        </button>
-        <button type="button" onClick={onDone} className={secondary}>Cancel</button>
+    <form onSubmit={save} className="mt-3 space-y-3 rounded-control bg-subtle p-3">
+      <Field label={`New password for ${display(person.name)}`} error={error} help="At least 8 characters. Tell them the password.">
+        {(p) => (
+          <TextInput {...p} type="text" value={password} onChange={(e) => setPassword(e.target.value)}
+            autoComplete="off" spellCheck={false} autoFocus />
+        )}
+      </Field>
+      <div className="flex justify-end gap-2">
+        <Button tone="secondary" onClick={onDone}>Cancel</Button>
+        <Button tone="primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</Button>
       </div>
     </form>
   );
 }
 
-function AddStaff({ onAdded }) {
+function AddStaff({ onAdded, onClose }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -207,10 +212,11 @@ function AddStaff({ onAdded }) {
 
   async function add(e) {
     e.preventDefault();
+    if (password.length < 8) { setError('The password needs at least 8 characters.'); return; }
     setBusy(true); setError(''); setAdded('');
     try {
       await staffApi({ action: 'create', name, email, password });
-      setAdded(`${name.trim()} can now sign in with ${email.trim().toLowerCase()}.`);
+      setAdded(`${display(name.trim())} can now sign in with ${email.trim().toLowerCase()}.`);
       setName(''); setEmail(''); setPassword('');
       onAdded();
     } catch (err) {
@@ -220,31 +226,28 @@ function AddStaff({ onAdded }) {
   }
 
   return (
-    <section>
-      <h2 className={label}>Add staff</h2>
-      <form onSubmit={add} className="space-y-2 rounded-xl border border-line bg-surface p-4">
-        <input
-          value={name} onChange={(e) => setName(e.target.value)}
-          placeholder="Name" autoComplete="off" required className={input}
-        />
-        <input
-          type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email they'll sign in with" autoComplete="off" required className={input}
-        />
-        <input
-          type="text" value={password} onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password" autoComplete="off" spellCheck={false}
-          minLength={8} required className={input}
-        />
-        <p className="text-[13px] text-muted">
-          At least 8 characters. Tell them the password; no email is sent.
-        </p>
-        {error && <p className="text-[13px] text-warn">{error}</p>}
-        {added && <p className="text-[14px] text-ok">{added}</p>}
-        <button type="submit" disabled={busy} className={`${primary} w-full`}>
-          {busy ? 'Adding…' : 'Add staff'}
-        </button>
-      </form>
-    </section>
+    <Card as="form" onSubmit={add} className="mb-3 space-y-4">
+      <p className="text-body font-semibold">Add staff</p>
+      {added && <Banner tone="success" title="Staff added">{added}</Banner>}
+      {error && <Banner tone="critical" title="Not added">{error}</Banner>}
+      <div className="grid gap-4 desk:grid-cols-3">
+        <Field label="Name">
+          {(p) => <TextInput {...p} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" required />}
+        </Field>
+        <Field label="Email">
+          {(p) => <TextInput {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" required />}
+        </Field>
+        <Field label="Password" help="8+ characters. No email is sent.">
+          {(p) => (
+            <TextInput {...p} type="text" value={password} onChange={(e) => setPassword(e.target.value)}
+              autoComplete="off" spellCheck={false} required />
+          )}
+        </Field>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button tone="secondary" onClick={onClose}>Close</Button>
+        <Button tone="primary" type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add staff'}</Button>
+      </div>
+    </Card>
   );
 }

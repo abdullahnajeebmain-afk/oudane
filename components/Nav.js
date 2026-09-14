@@ -1,16 +1,14 @@
 // FILE: oudane/components/Nav.js
 //
 // Two layouts, one source of truth. Under 1120px this is the bottom tab bar a
-// phone at the counter needs; at or above it, the sidebar from the desktop
-// mockups. The items array is shared, so a new screen appears in both.
+// phone at the counter needs; at or above it, the sidebar. The items array is
+// shared, so a new screen appears in both.
 //
-// The role split lives inside the Sales screen: staff see recent bills
-// read-only, the owner sees figures, full history and reversal. Messages is the
-// one whole screen only the owner gets, matching the RLS on the broadcast
+// Messages and Offers are owner-only screens, matching the RLS on their
 // tables — hiding the tab is the courtesy, the policy is the control.
 //
-// The tab bar's height is --tabbar-h (globals.css). The bill screen's pay panel
-// sticks on top of it using the same variable, so change it there, not here.
+// The tab bar's height is --tabbar-h (globals.css). Sticky footers on the bill
+// and offer screens sit on top of it using the same variable.
 
 'use client';
 
@@ -18,26 +16,29 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import {
+  IconAccount, IconBill, IconMessage, IconMore, IconOffer, IconReservation, IconSales, IconStock,
+} from './icons';
 
-// The phone bar holds at most five tabs. The owner has two screens past four —
-// Account and Messages — so on the owner's phone the fifth tab is More, a menu
-// offering both (app/more/page.js), lit while either is open. Staff have only
+// The phone bar holds at most five tabs. The owner has screens past four —
+// Account, Messages, Offers — so on the owner's phone the fifth tab is More, a
+// menu offering them (app/more/page.js), lit while any is open. Staff have only
 // Account, so their fifth tab opens it directly. The sidebar lists everything.
 const ITEMS = [
-  { href: '/',             label: 'Bill' },
-  { href: '/inventory',    label: 'Inventory' },
-  { href: '/sales',        label: 'Sales',        count: 'flags' },
-  { href: '/reservations', label: 'Reservations', count: 'reservations' },
-  { href: '/messages',     label: 'Messages',     ownerOnly: true, desktopOnly: true },
-  { href: '/offers',       label: 'Offers',       ownerOnly: true, desktopOnly: true },
+  { href: '/',             label: 'Bill',         icon: IconBill },
+  { href: '/inventory',    label: 'Inventory',    icon: IconStock },
+  { href: '/sales',        label: 'Sales',        icon: IconSales, count: 'flags' },
+  { href: '/reservations', label: 'Reservations', icon: IconReservation, count: 'reservations' },
+  { href: '/messages',     label: 'Messages',     icon: IconMessage, ownerOnly: true, desktopOnly: true },
+  { href: '/offers',       label: 'Offers',       icon: IconOffer, ownerOnly: true, desktopOnly: true },
   {
-    href: '/account', label: 'Account',
-    ownerPhone: { href: '/more', label: 'More', activeFor: ['/more', '/account', '/messages', '/offers'] },
+    href: '/account', label: 'Account', icon: IconAccount,
+    ownerPhone: { href: '/more', label: 'More', icon: IconMore, activeFor: ['/more', '/account', '/messages', '/offers'] },
   },
 ];
 
-// Who is signed in, remembered for the tab so the owner's Messages tab is there
-// on first paint instead of pushing every other tab narrower half a second in.
+// Who is signed in, remembered for the tab so the owner's tabs are right on
+// first paint instead of reshuffling half a second in.
 const WHO_KEY = 'oudane.who';
 
 export default function Nav() {
@@ -89,54 +90,50 @@ export default function Nav() {
   // Until the staff row loads, show the staff set rather than flashing a tab
   // away — a tab that appears and vanishes reads as a bug.
   const items = ITEMS.filter((it) => !it.ownerOnly || who?.is_owner);
+  const phoneItems = items.filter((it) => !it.desktopOnly);
 
   // Nested routes (a future /sales/[id]) still light their parent tab.
   const isActive = (href) =>
     href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
 
-  const phoneItems = items.filter((it) => !it.desktopOnly);
-
-  // ponytail: below 360px five tabs plus a count are tight, so the count hides
-  // there and tabs may drop to 44px wide (360px+ phones and desktop keep both).
-  const badge = (it, cls = '') => {
-    const n = it.count ? counts[it.count] : 0;
-    return n > 0 ? (
-      <span className={`rounded-full bg-surface-2 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-text ${cls}`}>
-        {n}
-        <span className="sr-only">{it.count === 'flags' ? ' flagged' : ' open'}</span>
-      </span>
-    ) : null;
-  };
+  const countOf = (it) => (it.count ? counts[it.count] || 0 : 0);
+  const countLabel = (it) => (it.count === 'flags' ? 'flagged' : 'open');
 
   return (
     <>
       {/* ---------------- phone: bottom tab bar ------------------------- */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] desk:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-card pb-[env(safe-area-inset-bottom)] desk:hidden"
       >
-        {/* Sized to content, then shared out, so a long label like
-            "Reservations" takes the width it needs. */}
         <div className="mx-auto flex max-w-md md:max-w-2xl">
           {phoneItems.map((it) => {
             const tab = (who?.is_owner && it.ownerPhone) || it;
             const active = tab.activeFor ? tab.activeFor.some(isActive) : isActive(tab.href);
+            const Icon = tab.icon;
+            const n = countOf(it);
             return (
               <Link
                 key={it.href}
                 href={tab.href}
                 aria-current={active ? 'page' : undefined}
-                // The active tab is marked by shape, not only colour: brass and
-                // grey are nearly the same darkness, and a dim phone in daylight
-                // loses the difference.
-                className={`relative flex h-12 min-w-12 max-[359px]:min-w-11 flex-auto items-center justify-center gap-1 px-0.5 text-[13px] leading-none transition-colors max-[359px]:text-[12px] ${
+                // Active is marked by a bar and weight as well as colour, so a
+                // dim phone in daylight still shows where you are.
+                className={`relative flex h-14 min-w-12 flex-auto flex-col items-center justify-center gap-0.5 px-1 text-caption transition-colors ${
                   active
-                    ? 'font-semibold text-text before:absolute before:inset-x-1.5 before:top-0 before:h-[3px] before:rounded-b-sm before:bg-text'
-                    : 'font-medium text-muted'
+                    ? 'font-semibold text-fg before:absolute before:inset-x-3 before:top-0 before:h-[3px] before:rounded-b-sm before:bg-brand'
+                    : 'font-medium text-fg-muted hover:text-fg'
                 }`}
               >
-                {tab.label}
-                {badge(it, 'max-[359px]:hidden')}
+                <span className="relative">
+                  <Icon size={22} className={active ? 'text-brand-fg' : ''} />
+                  {n > 0 && (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-on-primary tabular-nums">
+                      {n}<span className="sr-only"> {countLabel(it)}</span>
+                    </span>
+                  )}
+                </span>
+                <span className="max-w-full truncate">{tab.label}</span>
               </Link>
             );
           })}
@@ -146,40 +143,49 @@ export default function Nav() {
       {/* ---------------- desktop: sidebar ------------------------------ */}
       <nav
         aria-label="Main"
-        className="hidden h-screen w-[196px] shrink-0 flex-col border-r border-line bg-surface px-3.5 py-6 desk:flex"
+        className="hidden h-screen w-[220px] shrink-0 flex-col border-r border-border bg-card px-3 py-5 desk:flex"
       >
-        <div className="mb-7 px-2.5 text-[20px] font-bold tracking-[-0.02em]">OUDANE</div>
+        <div className="mb-6 px-3 font-display text-title font-bold tracking-[-0.02em]">OUDANE</div>
 
-        {items.map((it) => {
-          const active = isActive(it.href);
-          return (
-            <Link
-              key={it.href}
-              href={it.href}
-              aria-current={active ? 'page' : undefined}
-              // Every item carries a border, transparent when inactive, so the
-              // active one is not 2px taller and nothing below it jumps.
-              className={`mb-1 flex items-center justify-between rounded-lg border px-3 py-2.5 text-[15px] transition-colors ${
-                active
-                  ? 'border-accent-line bg-accent-tint font-semibold text-accent-deep'
-                  : 'border-transparent font-medium text-muted hover:bg-surface-2'
-              }`}
-            >
-              {it.label}
-              {badge(it)}
-            </Link>
-          );
-        })}
+        <div className="space-y-0.5">
+          {items.map((it) => {
+            const active = isActive(it.href);
+            const Icon = it.icon;
+            const n = countOf(it);
+            return (
+              <Link
+                key={it.href}
+                href={it.href}
+                aria-current={active ? 'page' : undefined}
+                className={`flex h-10 items-center gap-3 rounded-control px-3 text-body-sm transition-colors ${
+                  active ? 'bg-subtle font-semibold text-fg' : 'font-medium text-fg-secondary hover:bg-subtle hover:text-fg'
+                }`}
+              >
+                <Icon size={20} className={active ? 'text-brand-fg' : 'text-fg-muted'} />
+                <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                {n > 0 && (
+                  <span className="rounded-full bg-primary px-1.5 py-0.5 text-caption font-semibold leading-none text-on-primary tabular-nums">
+                    {n}<span className="sr-only"> {countLabel(it)}</span>
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </div>
 
         <div className="flex-1" />
 
-        <div className="border-t border-line pt-3.5">
-          <p className="mb-2 truncate px-1 text-[13px] font-medium">
-            {who?.name || (who?.is_owner ? 'Owner' : ' ')}
-          </p>
+        <div className="flex items-center gap-2 border-t border-border px-1 pt-3">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-subtle text-caption font-semibold uppercase text-fg-secondary">
+            {(who?.name || '·').slice(0, 1)}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-body-sm font-medium">{who?.name || ' '}</span>
+            <span className="block text-caption text-fg-muted">{who?.is_owner ? 'Owner' : who ? 'Staff' : ' '}</span>
+          </span>
           <button
             onClick={() => supabase.auth.signOut()}
-            className="h-10 w-full rounded-lg border border-line bg-surface text-[14px] font-medium transition-colors hover:bg-surface-2"
+            className="h-8 rounded-control px-2 text-small font-medium text-fg-secondary transition-colors hover:bg-subtle hover:text-fg"
           >
             Sign out
           </button>

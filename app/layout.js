@@ -58,7 +58,7 @@ export default function RootLayout({ children }) {
           <div className="desk:flex desk:h-screen desk:overflow-hidden">
             <Nav />
             <div className="desk:h-screen desk:min-w-0 desk:flex-1 desk:overflow-hidden">
-              <div className="mx-auto w-full max-w-md px-4 pb-14 pt-5 md:max-w-2xl desk:contents">
+              <div className="mx-auto w-full max-w-md px-4 pb-16 pt-5 md:max-w-2xl desk:contents">
                 {children}
               </div>
             </div>

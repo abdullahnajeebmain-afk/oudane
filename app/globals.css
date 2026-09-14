@@ -75,9 +75,9 @@
   --breakpoint-desk: 1120px;
 }
 
-/* Phone tab bar: 48px tap height plus its 1px top border. Nav.js draws it; the
+/* Phone tab bar: 56px (icon + label) plus its 1px top border. Nav.js draws it; the
    bill screen's pay panel sits on top of it. One number, used by both. */
-:root { --tabbar-h: 49px; }
+:root { --tabbar-h: 57px; }
 
 html, body {
   background: var(--color-bg);

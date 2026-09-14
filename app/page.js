@@ -767,7 +767,7 @@ export default function BillScreen() {
           under the thumb. */}
       {/* At least a screen tall (less the layout's 20px top and 56px bottom
           padding) so a short bill still puts the pay panel at the thumb. */}
-      <div className="flex min-h-[calc(100dvh-76px)] flex-col gap-5 desk:hidden">
+      <div className="flex min-h-[calc(100dvh-84px)] flex-col gap-5 desk:hidden">
         <h1 className="text-[22px] font-semibold tracking-tight">Bill</h1>
 
         {reservationBanner}
