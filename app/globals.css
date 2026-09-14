@@ -18,7 +18,57 @@
   --color-ok: #2F6B3F;
   --color-warn: #A83A32;
 
+  /* ---- Semantic tokens (direction A, "Brass ledger") ---------------------
+     Named for their job, not their colour. New components (components/ui.js)
+     use only these; the legacy names above stay until every screen has moved
+     across, then they go. Contrast checked: every text pair ≥ 4.5:1, input
+     border ≥ 3:1 on white. */
+
+  /* Surfaces */
+  --color-bg: #F8F6F2;              /* page */
+  --color-card: #FFFFFF;            /* cards, inputs, sheets */
+  --color-subtle: #F1EDE6;          /* hover, pressed, selected row, table head */
+
+  /* Lines */
+  --color-border: #E5DFD5;          /* cards, dividers */
+  --color-border-input: #9A8B72;    /* input and secondary button outlines */
+
+  /* Text */
+  --color-fg: #1C1917;              /* primary text          17.5:1 */
+  --color-fg-secondary: #57514A;    /* labels, supporting     7.8:1 */
+  --color-fg-muted: #756D63;        /* meta, placeholders     5.1:1 */
+
+  /* Actions: ink is the primary action; brass is the brand thread */
+  --color-primary: #1C1917;
+  --color-primary-hover: #3A3530;
+  --color-on-primary: #FFFFFF;
+  --color-brand: #B7862F;           /* active tab bar, focus ring, selected edge (non-text, 3.3:1) */
+  --color-brand-fg: #8A5F0F;        /* brand as text           5.6:1 */
+  --color-brand-subtle: #FAF3E3;    /* brand fill behind text */
+
+  /* Status: fixed pairs, never an alpha tint */
+  --color-success-fg: #1E7A4A;  --color-success-bg: #EAF5EE;  --color-success-border: #B9DEC6;
+  --color-warning-fg: #B54708;  --color-warning-bg: #FEF3E2;  --color-warning-border: #F5CFA0;
+  --color-critical-fg: #B42318; --color-critical-bg: #FDECEA; --color-critical-border: #F4BFB9;
+  --color-critical-solid: #B42318;
+  --color-info-fg: #175CD3;     --color-info-bg: #EAF2FD;     --color-info-border: #BCD3F5;
+
+  /* Type: one family for text, a tighter cut for titles and figures */
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-inter-tight), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* Six steps, each with one job */
+  --text-caption: 12px;  --text-caption--line-height: 16px;   /* meta, table heads, tab labels */
+  --text-small: 13px;    --text-small--line-height: 18px;     /* secondary lines, help */
+  --text-body-sm: 14px;  --text-body-sm--line-height: 20px;   /* desktop body, labels */
+  --text-body: 16px;     --text-body--line-height: 24px;      /* phone body, every input */
+  --text-title: 20px;    --text-title--line-height: 28px;     /* section and sheet titles */
+  --text-display: 28px;  --text-display--line-height: 34px;   /* page titles, key figures */
+
+  /* Shape and depth */
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --shadow-overlay: 0 8px 24px rgb(28 25 23 / 0.12), 0 2px 6px rgb(28 25 23 / 0.06);
 
   /* Desktop threshold. Below this the app is the mobile single column with the
      bottom tab bar; at or above it the sidebar layout takes over. */

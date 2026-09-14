@@ -15,7 +15,7 @@
 // scroll independently, so a long fragrance list cannot push the bill total
 // off screen.
 
-import { Inter } from 'next/font/google';
+import { Inter, Inter_Tight } from 'next/font/google';
 import './globals.css';
 import AuthGate from '../components/AuthGate';
 import Nav from '../components/Nav';
@@ -24,6 +24,14 @@ const inter = Inter({
   subsets: ['latin'],
   weight: ['400', '500', '600', '700'],
   variable: '--font-inter',
+  display: 'swap',
+});
+
+// Titles and key figures only (font-display). Tighter, so a ₹ total reads as one shape.
+const interTight = Inter_Tight({
+  subsets: ['latin'],
+  weight: ['600', '700'],
+  variable: '--font-inter-tight',
   display: 'swap',
 });
 
@@ -38,7 +46,7 @@ export const viewport = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en-IN" className={`${inter.variable} ${interTight.variable}`}>
       {/* Grammarly and similar extensions inject attributes into <body> before
           React hydrates, which React reports as a mismatch. Suppressing it here
           covers only this element's attributes, not the tree below it. */}
