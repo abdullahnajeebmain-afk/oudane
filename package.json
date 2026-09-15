@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "check": "node --no-warnings lib/offers.check.mjs && node --no-warnings lib/waBot.check.mjs",
+    "simulate:bot": "node --env-file=.env.local --no-warnings --import ./scripts/simulate-bot/register.js scripts/simulate-bot/run.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.112.3",
