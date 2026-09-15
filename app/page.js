@@ -354,6 +354,57 @@ export default function BillScreen() {
   const fragranceName = (id) => fragrances.find((f) => f.id === id)?.name;
 
   // ---- save ---------------------------------------------------------------
+  // The customer row behind the number on screen: created, or brought up to
+  // date with the name and consent answer. Shared by a sale and a visit.
+  async function saveCustomer() {
+    if (customer) {
+      const patch = {};
+      if (name && name !== customer.name) patch.name = name;
+      if (consent !== !!customer.consent) {
+        patch.consent = consent;
+        patch.consent_updated_at = new Date().toISOString();
+      }
+      if (Object.keys(patch).length) {
+        await supabase.from('customers').update(patch).eq('id', customer.id);
+      }
+      return customer.id;
+    }
+    // The answer is stamped either way: a recorded "no" is as useful as a yes.
+    const { data, error } = await supabase.from('customers')
+      .insert({ phone, name: name || null, consent, consent_updated_at: new Date().toISOString() })
+      .select('id,name,consent').single();
+    if (error) throw error;
+    // If a later step fails, the retry must reuse this row: phone is unique, so
+    // inserting it again would fail on every retry.
+    setCustomer(data);
+    return data.id;
+  }
+
+  // Someone who tried perfumes and left. Their number is the whole point of the
+  // app, so it is kept without a sale: a customer row plus a dated visit in
+  // `enquiries` (no fragrance — the shop chose number and name only). They land
+  // in the "Never bought" broadcast audience, and v_enquiries marks them
+  // converted if they buy later. Anything in the bill is discarded.
+  async function saveVisit() {
+    if (!phoneReady || declined || saving) return;
+    setSaving('visit'); setError(''); setResvWarn(''); setFlash('');
+    try {
+      const { data: auth } = await supabase.auth.getUser();
+      const customerId = await saveCustomer();
+      const { error: eErr } = await supabase.from('enquiries')
+        .insert({ customer_id: customerId, created_by: auth?.user?.id ?? null });
+      if (eErr) throw eErr;
+      setFlash(`Saved ${name || customer?.name || phoneText(phone)} · no sale`);
+      resetAll();
+    } catch (e) {
+      setError(/fetch|network/i.test(e?.message || '') || !navigator.onLine
+        ? 'No internet connection. The number is kept — tap Didn’t buy again when you are back online.'
+        : `Could not save (${e?.message || 'unknown error'}). Tap Didn’t buy again.`);
+    } finally {
+      setSaving(null);
+    }
+  }
+
   async function save(paymentMode) {
     if (!canSave) return;
     setSaving(paymentMode); setError(''); setResvWarn(''); setFlash('');
@@ -362,31 +413,7 @@ export default function BillScreen() {
       const { data: auth } = await supabase.auth.getUser();
       const staffId = auth?.user?.id ?? null;
 
-      let customerId = null;
-      if (!declined) {
-        if (customer) {
-          customerId = customer.id;
-          const patch = {};
-          if (name && name !== customer.name) patch.name = name;
-          if (consent !== !!customer.consent) {
-            patch.consent = consent;
-            patch.consent_updated_at = new Date().toISOString();
-          }
-          if (Object.keys(patch).length) {
-            await supabase.from('customers').update(patch).eq('id', customerId);
-          }
-        } else {
-          // The answer is stamped either way: a recorded "no" is as useful as a yes.
-          const { data, error } = await supabase.from('customers')
-            .insert({ phone, name: name || null, consent, consent_updated_at: new Date().toISOString() })
-            .select('id,name,consent').single();
-          if (error) throw error;
-          customerId = data.id;
-          // If a later step fails, the retry must reuse this row: phone is
-          // unique, so inserting it again would fail on every retry.
-          setCustomer(data);
-        }
-      }
+      const customerId = declined ? null : await saveCustomer();
 
       // one bill number for the whole bill
       const { data: bn, error: bnErr } = await supabase.rpc('next_bill_number');
@@ -554,6 +581,13 @@ export default function BillScreen() {
   );
 
   // One tap saves. No default: the choice is the confirmation.
+  // Only with a real number: a visit without one records nothing worth keeping.
+  const visitButton = phoneReady && !declined && (
+    <Button tone={bottles > 0 ? 'quiet' : 'secondary'} block className={bottles > 0 ? 'mt-2' : ''} onClick={saveVisit} disabled={!!saving}>
+      {saving === 'visit' ? 'Saving…' : 'Didn’t buy · save number'}
+    </Button>
+  );
+
   const payButtons = (
     <div className="grid grid-cols-2 gap-3">
       {['cash', 'upi'].map((m) => (
@@ -832,8 +866,9 @@ export default function BillScreen() {
             <>
               {billSummary}
               {payButtons}
+              {visitButton}
             </>
-          ) : (
+          ) : visitButton || (
             !messages && <p className="py-1 text-center text-body-sm text-fg-muted">{blocker}</p>
           )}
         </div>
@@ -931,6 +966,7 @@ export default function BillScreen() {
             {messages}
             {billSummary}
             {payButtons}
+            {visitButton}
           </div>
         </div>
       </div>
