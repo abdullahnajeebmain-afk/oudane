@@ -1,7 +1,7 @@
 // FILE: oudane/app/account/page.js
 //
-// Account and, for the owner, staff logins. Staff reach it straight from their
-// Account tab; the owner's phone reaches it through More (app/more/page.js).
+// Account and, for the owner, staff logins. On a phone everyone reaches it
+// through More (app/more/page.js); the desktop sidebar links it directly.
 //
 // Sign out lives here because the phone tab bar has no room for it; the desktop
 // sidebar keeps its own.
@@ -54,7 +54,7 @@ export default function Page() {
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
       <div className="space-y-6 desk:mx-auto desk:max-w-3xl">
-        <PageHeader title="Account" back={me?.isOwner ? '/more' : undefined} backLabel="Back to More" backPhoneOnly />
+        <PageHeader title="Account" back="/more" backLabel="Back to More" backPhoneOnly />
 
         <Card className="flex items-center gap-3">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-subtle text-body font-semibold uppercase text-fg-secondary">

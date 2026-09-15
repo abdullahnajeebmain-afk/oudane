@@ -17,25 +17,30 @@ import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import {
-  IconAccount, IconBill, IconMessage, IconMore, IconOffer, IconReservation, IconSales, IconStock,
+  IconAccount, IconBill, IconInbox, IconMessage, IconMore, IconOffer, IconReservation, IconSales, IconStock,
 } from './icons';
 
-// The phone bar holds at most five tabs. The owner has screens past four —
-// Account, Messages, Offers — so on the owner's phone the fifth tab is More, a
-// menu offering them (app/more/page.js), lit while any is open. Staff have only
-// Account, so their fifth tab opens it directly. The sidebar lists everything.
+// The phone bar holds at most five tabs: Bill, Inbox, Inventory, Sales, More.
+// Inbox earns its place because a customer waiting for staff costs a sale in
+// minutes; reservations wait days, and the bill screen picks them up when the
+// number is typed. More (app/more/page.js) holds Reservations and Account for
+// everyone, plus Messages and Offers for the owner, and carries the open
+// reservation count. The desktop sidebar lists every screen directly.
 const ITEMS = [
   { href: '/',             label: 'Bill',         icon: IconBill },
+  { href: '/inbox',        label: 'Inbox',        icon: IconInbox, count: 'inbox' },
   { href: '/inventory',    label: 'Inventory',    icon: IconStock },
   { href: '/sales',        label: 'Sales',        icon: IconSales, count: 'flags' },
-  { href: '/reservations', label: 'Reservations', icon: IconReservation, count: 'reservations' },
+  { href: '/reservations', label: 'Reservations', icon: IconReservation, count: 'reservations', desktopOnly: true },
   { href: '/messages',     label: 'Messages',     icon: IconMessage, ownerOnly: true, desktopOnly: true },
   { href: '/offers',       label: 'Offers',       icon: IconOffer, ownerOnly: true, desktopOnly: true },
+  { href: '/account',      label: 'Account',      icon: IconAccount, desktopOnly: true },
   {
-    href: '/account', label: 'Account', icon: IconAccount,
-    ownerPhone: { href: '/more', label: 'More', icon: IconMore, activeFor: ['/more', '/account', '/messages', '/offers'] },
+    href: '/more', label: 'More', icon: IconMore, count: 'reservations', phoneOnly: true,
+    activeFor: ['/more', '/reservations', '/account', '/messages', '/offers'],
   },
 ];
+const COUNT_LABEL = { inbox: 'waiting', flags: 'flagged', reservations: 'open reservations' };
 
 // Who is signed in, remembered for the tab so the owner's tabs are right on
 // first paint instead of reshuffling half a second in.
@@ -68,14 +73,16 @@ export default function Nav() {
     return () => { cancelled = true; };
   }, []);
 
-  // Counts that end in money: reservations waiting to be collected, and for the
-  // owner, bills flagged for review. Refreshed on every navigation.
-  // ponytail: refetch per navigation (open reservation ids + a head count);
-  // subscribe to realtime if they ever need to move without a tap.
+  // Counts that end in money: customers waiting for staff on WhatsApp,
+  // reservations waiting to be collected, and for the owner, bills flagged for
+  // review. Refreshed on every navigation and every 30 seconds, because a
+  // waiting customer shouldn't depend on someone tapping a tab.
+  // ponytail: polling three small queries; subscribe to realtime if 30s is too slow.
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      const [res, flags] = await Promise.all([
+    const refresh = async () => {
+      const [inbox, res, flags] = await Promise.all([
+        supabase.from('wa_conversations').select('id', { count: 'exact', head: true }).eq('needs_attention', true),
         // Rows are bottles; a reservation of three is one customer to serve.
         supabase.from('reservations').select('id,group_id').in('status', ['requested', 'confirmed']),
         who?.is_owner
@@ -83,22 +90,25 @@ export default function Nav() {
           : Promise.resolve({ count: 0 }),
       ]);
       const open = new Set((res.data || []).map((r) => r.group_id || r.id)).size;
-      if (!cancelled) setCounts({ reservations: open, flags: flags.count || 0 });
-    })();
-    return () => { cancelled = true; };
+      if (!cancelled) setCounts({ inbox: inbox.count || 0, reservations: open, flags: flags.count || 0 });
+    };
+    refresh();
+    const t = setInterval(refresh, 30000);
+    return () => { cancelled = true; clearInterval(t); };
   }, [path, who?.is_owner]);
 
   // Until the staff row loads, show the staff set rather than flashing a tab
   // away — a tab that appears and vanishes reads as a bug.
   const items = ITEMS.filter((it) => !it.ownerOnly || who?.is_owner);
   const phoneItems = items.filter((it) => !it.desktopOnly);
+  const sideItems = items.filter((it) => !it.phoneOnly);
 
   // Nested routes (a future /sales/[id]) still light their parent tab.
   const isActive = (href) =>
     href === '/' ? path === '/' : path === href || path.startsWith(`${href}/`);
 
   const countOf = (it) => (it.count ? counts[it.count] || 0 : 0);
-  const countLabel = (it) => (it.count === 'flags' ? 'flagged' : 'open');
+  const countLabel = (it) => COUNT_LABEL[it.count] || '';
 
   return (
     <>
@@ -109,7 +119,7 @@ export default function Nav() {
       >
         <div className="mx-auto flex max-w-md md:max-w-2xl">
           {phoneItems.map((it) => {
-            const tab = (who?.is_owner && it.ownerPhone) || it;
+            const tab = it;
             const active = tab.activeFor ? tab.activeFor.some(isActive) : isActive(tab.href);
             const Icon = tab.icon;
             const n = countOf(it);
@@ -149,7 +159,7 @@ export default function Nav() {
         <div className="mb-6 px-3 font-display text-title font-bold tracking-[-0.02em]">OUDANE</div>
 
         <div className="space-y-0.5">
-          {items.map((it) => {
+          {sideItems.map((it) => {
             const active = isActive(it.href);
             const Icon = it.icon;
             const n = countOf(it);

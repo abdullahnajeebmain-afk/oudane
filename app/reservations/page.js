@@ -204,7 +204,7 @@ export default function ReservationsPage() {
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
       <div className="space-y-5 desk:mx-auto desk:max-w-5xl">
         <PageHeader
-          title="Reservations"
+          title="Reservations" back="/more" backLabel="Back to More" backPhoneOnly
           actions={<Button tone="primary" icon={IconPlus} onClick={addNew}>New<span className="hidden desk:inline">&nbsp;reservation</span></Button>}
         />
 

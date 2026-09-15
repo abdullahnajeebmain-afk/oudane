@@ -171,27 +171,51 @@ export default function BillScreen() {
       const { data, error: rErr } = await supabase
         .from('reservations').select('id,fragrance_id,size_ml').in('id', ids);
       if (rErr || !data?.length) { setError('Could not load the reservation. Add the bottles by hand.'); return; }
-
-      const items = data.map((r) => ({
-        id: r.id, fragranceId: r.fragrance_id, size: r.size_ml,
-        name: fragrances.find((x) => x.id === r.fragrance_id)?.name || null,
-      }));
-
-      // Same fragrance and size reserved twice becomes one line of quantity 2.
-      // A deactivated fragrance still arms the reservation — the customer is
-      // standing there; staff add that line by hand.
-      const lines = [];
-      items.forEach((it) => {
-        const f = fragrances.find((x) => x.id === it.fragranceId);
-        if (!f) return;
-        const same = lines.find((l) => l.fragranceId === f.id && l.size === it.size);
-        if (same) same.qty += 1;
-        else lines.push({ key: Date.now() + Math.random(), fragranceId: f.id, name: f.name, size: it.size, listPrice: priceFor(f, it.size), manual: null, qty: 1 });
-      });
-      setCart(lines);
-      setReservation({ items });
+      attachReservation(data, { replace: true });
     })();
   }, [fragrances]);
+
+  // Reserved bottles become bill lines, and the bill remembers which rows to
+  // mark collected when it is paid. `replace` is for arriving from "Bill it
+  // now"; picking one up at the counter adds to whatever is already in the bill.
+  function attachReservation(rows, { replace = false } = {}) {
+    const items = rows.map((r) => ({
+      id: r.id, fragranceId: r.fragrance_id, size: r.size_ml,
+      name: fragrances.find((x) => x.id === r.fragrance_id)?.name || null,
+    }));
+
+    // Same fragrance and size reserved twice becomes one line of quantity 2.
+    // A deactivated fragrance still arms the reservation — the customer is
+    // standing there; staff add that line by hand.
+    const lines = [];
+    items.forEach((it) => {
+      const f = fragrances.find((x) => x.id === it.fragranceId);
+      if (!f) return;
+      const same = lines.find((l) => l.fragranceId === f.id && l.size === it.size);
+      if (same) same.qty += 1;
+      else lines.push({ key: Date.now() + Math.random(), fragranceId: f.id, name: f.name, size: it.size, listPrice: priceFor(f, it.size), manual: null, qty: 1 });
+    });
+    setCart((prev) => (replace ? lines : [...prev, ...lines]));
+    setReservation({ items });
+    setResvOffer(null);
+  }
+
+  // ---- a reservation found by the number typed at the counter -------------
+  // The customer who reserved usually just walks in. Once their number is
+  // looked up, any open reservation is offered in one tap, so nobody has to
+  // leave the bill for the Reservations screen.
+  const [resvOffer, setResvOffer] = useState(null);   // reservation rows, or null
+  // "Not now" or "Not this sale" for a number means don't ask again for it.
+  const [resvDismissed, setResvDismissed] = useState('');
+  useEffect(() => {
+    setResvOffer(null);
+    if (!isValidPhone(phone) || lookedUp !== phone || reservation || resvDismissed === phone || fragrances.length === 0) return;
+    let cancelled = false;
+    supabase.from('reservations').select('id,fragrance_id,size_ml')
+      .eq('phone', phone).in('status', ['requested', 'confirmed']).order('created_at')
+      .then(({ data }) => { if (!cancelled && data?.length) setResvOffer(data); });
+    return () => { cancelled = true; };
+  }, [phone, lookedUp, reservation, resvDismissed, fragrances]);
 
   // ---- draft: a bill in progress survives leaving the screen --------------
   // The tab bar sits right under the pay buttons, and a mis-tap on it used to
@@ -328,7 +352,7 @@ export default function BillScreen() {
     setPhone(''); setEditingPhone(true); setCustomer(null); setLookedUp(''); setHistory([]);
     setName(''); setDeclined(false); setConsent(false); setCart([]); setQuery('');
     setSaleDate(todayISO()); setShowDate(false); setError('');
-    setReservation(null); setBillOfferId(null); setApproved(false);
+    setReservation(null); setResvDismissed(''); setBillOfferId(null); setApproved(false);
     setTimeout(() => focusVisible('phone'));
   }
 
@@ -654,12 +678,25 @@ export default function BillScreen() {
       title={reservation.items.length === 1 && reservation.items[0].name
         ? `Reserved: ${reservation.items[0].name} ${reservation.items[0].size} ml`
         : `Reserved: ${reservation.items.length} bottles`}
-      action={<Button size="sm" onClick={() => setReservation(null)}>Not this sale</Button>}
+      action={<Button size="sm" onClick={() => { setReservation(null); setResvDismissed(phone); }}>Not this sale</Button>}
     >
       {reservation.items.length > 1 && (
         <span className="block">{reservation.items.map((it) => `${it.name || 'Fragrance'} ${it.size} ml`).join(', ')}</span>
       )}
       Paying for this bill marks it collected.
+    </Banner>
+  ) : resvOffer ? (
+    <Banner
+      tone="info"
+      title={resvOffer.length === 1 ? 'This customer has a reservation' : `This customer has ${resvOffer.length} reserved bottles`}
+      action={
+        <span className="flex flex-wrap gap-2">
+          <Button size="sm" tone="primary" onClick={() => attachReservation(resvOffer)}>Add to bill</Button>
+          <Button size="sm" tone="quiet" onClick={() => { setResvOffer(null); setResvDismissed(phone); }}>Not now</Button>
+        </span>
+      }
+    >
+      {resvOffer.map((r) => `${fragranceName(r.fragrance_id) || 'Fragrance'} ${r.size_ml} ml`).join(', ')}
     </Banner>
   ) : null;
 

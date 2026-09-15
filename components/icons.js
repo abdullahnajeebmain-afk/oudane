@@ -61,6 +61,12 @@ export const IconOffer = (p) => (
 export const IconAccount = (p) => (
   <Svg {...p}><circle cx="12" cy="8.5" r="4" /><path d="M4.5 20.5c1.2-3.8 4.2-5.5 7.5-5.5s6.3 1.7 7.5 5.5" /></Svg>
 );
+export const IconInbox = (p) => (
+  <Svg {...p}><path d="M4 13.5L6.5 5h11l2.5 8.5V19a1 1 0 01-1 1H5a1 1 0 01-1-1v-5.5z" /><path d="M4 13.5h4.5l1.5 2.5h4l1.5-2.5H20" /></Svg>
+);
+export const IconSend = (p) => (
+  <Svg {...p}><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" /><path d="M11.5 13.5L20 4" /></Svg>
+);
 export const IconMore = (p) => (
   <Svg {...p}><circle cx="6" cy="12" r="1.25" /><circle cx="12" cy="12" r="1.25" /><circle cx="18" cy="12" r="1.25" /></Svg>
 );
