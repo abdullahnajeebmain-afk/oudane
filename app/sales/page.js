@@ -386,7 +386,7 @@ export default function SalesPage() {
           label="From broadcasts"
           value={rupees(broadcastTotal.revenue)}
           detail={broadcastTotal.buyers
-            ? `${broadcastTotal.buyers} customer${broadcastTotal.buyers === 1 ? '' : 's'} came back`
+            ? `${broadcastTotal.buyers} came back`
             : 'Within 7 days of a message'}
         />
       </Card>
