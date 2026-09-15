@@ -38,6 +38,9 @@ const shortDate = (d) =>
   new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const phoneText = (p) => (p && p.length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : p || '');
 
+// Three, not six: six crowded the picker on a phone.
+const TOP_SELLERS = 3;
+
 // v2: cart lines carry listPrice + manual instead of a single price (offers).
 const DRAFT_KEY = 'oudane.billDraft.v2';
 
@@ -100,7 +103,7 @@ export default function BillScreen() {
   // Both copies of the phone input exist; autoFocus would land on the hidden one.
   useEffect(() => { focusVisible('phone'); }, []);
 
-  // ---- load fragrances, and rank the top six by real sales ----------------
+  // ---- load fragrances, and rank the top three by real sales --------------
   useEffect(() => {
     (async () => {
       const { data: frs, error: e1 } = await supabase
@@ -131,9 +134,9 @@ export default function BillScreen() {
 
       const counts = {};
       (recent || []).forEach((r) => { counts[r.fragrance_id] = (counts[r.fragrance_id] || 0) + 1; });
-      const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, 6);
-      // Cold start: no sales yet, so fall back to the first six alphabetically.
-      setTopIds(ranked.length ? ranked : (frs || []).slice(0, 6).map((f) => f.id));
+      const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, TOP_SELLERS);
+      // Cold start: no sales yet, so fall back to the first three alphabetically.
+      setTopIds(ranked.length ? ranked : (frs || []).slice(0, TOP_SELLERS).map((f) => f.id));
     })();
   }, []);
 
@@ -605,12 +608,15 @@ export default function BillScreen() {
     </Field>
   );
 
-  const fragGrid = (list, desk) => (
-    <div className={`grid gap-2 ${desk ? 'grid-cols-[repeat(auto-fill,minmax(160px,1fr))]' : 'grid-cols-2'}`}>
+  // Phone top sellers sit in one row of three; search results use two columns.
+  const fragGrid = (list, desk, row) => (
+    <div className={`grid gap-2 ${desk ? 'grid-cols-[repeat(auto-fill,minmax(160px,1fr))]' : row ? 'grid-cols-3' : 'grid-cols-2'}`}>
       {list.map((f) => (
         <button
           key={f.id} type="button" onClick={() => addFragrance(f)}
-          className="min-h-12 rounded-control border border-border bg-card px-3 py-2.5 text-left text-body font-medium text-fg transition-colors hover:border-border-input hover:bg-subtle active:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand desk:min-h-11 desk:text-body-sm"
+          className={`min-h-12 rounded-control border border-border bg-card py-2.5 text-left font-medium text-fg transition-colors hover:border-border-input hover:bg-subtle active:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand desk:min-h-11 desk:px-3 desk:text-body-sm ${
+            row ? 'px-2.5 text-body-sm leading-tight' : 'px-3 text-body'
+          }`}
         >
           {f.name}
         </button>
@@ -741,7 +747,7 @@ export default function BillScreen() {
         <section>
           <div className="mb-3">{searchInput}</div>
           {!searching && <SectionHeader title="Top sellers" />}
-          {fragGrid(searching ? matches : topList, false)}
+          {fragGrid(searching ? matches : topList, false, !searching)}
           {searching && matches.length === 0 && (
             <p className="py-2 text-body-sm text-fg-muted">No fragrance matches “{query.trim()}”.</p>
           )}
