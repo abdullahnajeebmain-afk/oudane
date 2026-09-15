@@ -93,12 +93,16 @@ export default function MessagesPage() {
       .from('staff').select('is_owner').eq('id', sess?.session?.user?.id ?? '').maybeSingle();
     setIsOwner(!!staff?.is_owner);
 
-    const [bRes, aRes] = await Promise.all([
+    const [bRes, aRes, revRes] = await Promise.all([
       supabase.from('v_broadcasts').select('*').order('created_at', { ascending: false }),
       supabase.from('v_broadcast_audience').select('*'),
+      // Sales within 7 days of each send (migration 016). Fails soft: a
+      // broadcast without the figure is still a broadcast.
+      supabase.from('v_broadcast_revenue').select('*'),
     ]);
     setError(bRes.error || aRes.error ? 'Broadcasts could not be loaded. Check the connection and try again.' : '');
-    setBroadcasts(bRes.data || []);
+    const rev = Object.fromEntries((revRes.data || []).map((r) => [r.broadcast_id, r]));
+    setBroadcasts((bRes.data || []).map((b) => ({ ...b, revenue: rev[b.id] || null })));
     setAudience(aRes.data || []);
     setLoading(false);
   }, []);
@@ -195,7 +199,7 @@ function History({ rows, onOpen, onNew }) {
             key={b.id}
             onClick={() => onOpen(b.id)}
             title={b.title || templateByName(b.template_name)?.label || 'Broadcast'}
-            subtitle={`${shortDate(b.created_at)} · ${b.sent} of ${b.total} sent`}
+            subtitle={`${shortDate(b.created_at)} · ${b.sent} of ${b.total} sent${b.revenue ? ` · ${rupees(b.revenue.revenue)} in sales` : ''}`}
             trailing={<StatusBadge status={b.status} />}
           />
         ))}
@@ -237,6 +241,7 @@ function NewBroadcast({ audience, onCreated, onCancel }) {
   }, [audience, who, quiet, template]);
 
   const excluded = audience.length - recipients.length;
+  const noConsent = audience.filter((p) => !p.consent).length;
   const missingShared = sharedSlots.filter((s) => !(shared[s.key] || '').trim());
   const canCreate = recipients.length > 0 && missingShared.length === 0 && !busy;
   const cost = Math.round(recipients.length * PER_MESSAGE);
@@ -333,7 +338,13 @@ function NewBroadcast({ audience, onCreated, onCancel }) {
         </Card>
 
         <Card className="space-y-5">
-          <Field label="Send to" help={template.requiresPurchase ? 'This message names what they bought, so it only goes to buyers.' : undefined}>
+          <Field
+            label="Send to"
+            help={[
+              template.requiresPurchase && 'This message names what they bought, so it only goes to buyers.',
+              noConsent > 0 && `${noConsent} customer${noConsent === 1 ? ' hasn’t' : 's haven’t'} agreed to WhatsApp offers and ${noConsent === 1 ? 'is' : 'are'} never messaged.`,
+            ].filter(Boolean).join(' ') || undefined}
+          >
             {() => (
               <Segmented label="Send to" className="w-full" value={who} onChange={setWho}
                 options={AUDIENCES.filter((a) => !(template.requiresPurchase && a.key === 'never')).map((a) => [a.key, a.label])} />
@@ -473,6 +484,16 @@ function BroadcastDetail({ row, onChanged }) {
         </div>
         <div className="h-2 overflow-hidden rounded-full bg-subtle" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full rounded-full bg-success-fg transition-[width]" style={{ width: `${pct}%` }} />
+        </div>
+        {/* The figure the whole product argues for. */}
+        <div className="border-t border-border pt-4">
+          <Stat
+            label="Sales within 7 days of this message" emphasis
+            value={rupees(row.revenue?.revenue || 0)}
+            detail={row.revenue
+              ? `${row.revenue.buyers} customer${row.revenue.buyers === 1 ? '' : 's'} came back · ${row.revenue.bills} bill${row.revenue.bills === 1 ? '' : 's'}`
+              : row.sent > 0 ? 'No one has bought since yet' : 'Counts once messages are sent'}
+          />
         </div>
         <p className="text-small text-fg-muted tabular-nums">
           Today {row.sent_24h} of {row.daily_cap} daily limit used

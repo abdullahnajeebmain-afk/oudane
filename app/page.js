@@ -73,6 +73,10 @@ export default function BillScreen() {
   const [history, setHistory] = useState([]);
   const [name, setName] = useState('');
   const [declined, setDeclined] = useState(false);
+  // Marketing consent. Asked, never assumed: WhatsApp's policy and India's DPDP
+  // Act both want an affirmative yes, so a new customer starts at "not asked".
+  // Returning customers show what they said last time.
+  const [consent, setConsent] = useState(false);
 
   // bill
   const [cart, setCart] = useState([]);
@@ -200,7 +204,7 @@ export default function BillScreen() {
     try {
       const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
       if (d) {
-        setPhone(d.phone || ''); setName(d.name || ''); setDeclined(!!d.declined);
+        setPhone(d.phone || ''); setName(d.name || ''); setDeclined(!!d.declined); setConsent(!!d.consent);
         // A draft from before multi-bottle reservations has no items; drop the link.
         setCart(d.cart || []); setReservation(d.reservation?.items ? d.reservation : null);
         setBillOfferId(d.billOfferId || null);
@@ -215,9 +219,9 @@ export default function BillScreen() {
     const empty = !phone && !declined && cart.length === 0 && !reservation && saleDate === todayISO();
     try {
       if (empty) sessionStorage.removeItem(DRAFT_KEY);
-      else sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ phone, name, declined, cart, reservation, saleDate, billOfferId }));
+      else sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ phone, name, declined, consent, cart, reservation, saleDate, billOfferId }));
     } catch {}
-  }, [draftReady, phone, name, declined, cart, reservation, saleDate, billOfferId]);
+  }, [draftReady, phone, name, declined, consent, cart, reservation, saleDate, billOfferId]);
 
   // ---- customer lookup once ten digits are in ----------------------------
   // Waits for typing to pause. cleanPhone keeps the last ten digits so a pasted
@@ -229,11 +233,14 @@ export default function BillScreen() {
 
     const timer = setTimeout(async () => {
       const { data: c } = await supabase
-        .from('customers').select('id,name').eq('phone', phone).maybeSingle();
+        .from('customers').select('id,name,consent').eq('phone', phone).maybeSingle();
       if (cancelled) return;
       setCustomer(c || null);
       setLookedUp(phone);
       if (c?.name) setName(c.name);
+      // A new number keeps whatever was tapped (changePhone clears it), so a
+      // restored draft doesn't lose a yes the customer already gave.
+      if (c) setConsent(!!c.consent);
       setEditingPhone(false);          // collapse — the number will not change
 
       // New customer: the name opens every broadcast, so ask for it now.
@@ -266,6 +273,7 @@ export default function BillScreen() {
     // A name belongs to a number. Without this, editing A's number into B's
     // writes A's name onto B.
     setName('');
+    setConsent(false);   // so is a yes
     setFlash('');
     setPhone(next);
   }
@@ -318,7 +326,7 @@ export default function BillScreen() {
 
   function resetAll() {
     setPhone(''); setEditingPhone(true); setCustomer(null); setLookedUp(''); setHistory([]);
-    setName(''); setDeclined(false); setCart([]); setQuery('');
+    setName(''); setDeclined(false); setConsent(false); setCart([]); setQuery('');
     setSaleDate(todayISO()); setShowDate(false); setError('');
     setReservation(null); setBillOfferId(null); setApproved(false);
     setTimeout(() => focusVisible('phone'));
@@ -358,12 +366,20 @@ export default function BillScreen() {
       if (!declined) {
         if (customer) {
           customerId = customer.id;
-          if (name && name !== customer.name) {
-            await supabase.from('customers').update({ name }).eq('id', customerId);
+          const patch = {};
+          if (name && name !== customer.name) patch.name = name;
+          if (consent !== !!customer.consent) {
+            patch.consent = consent;
+            patch.consent_updated_at = new Date().toISOString();
+          }
+          if (Object.keys(patch).length) {
+            await supabase.from('customers').update(patch).eq('id', customerId);
           }
         } else {
-          const { data, error } = await supabase
-            .from('customers').insert({ phone, name: name || null }).select('id,name').single();
+          // The answer is stamped either way: a recorded "no" is as useful as a yes.
+          const { data, error } = await supabase.from('customers')
+            .insert({ phone, name: name || null, consent, consent_updated_at: new Date().toISOString() })
+            .select('id,name,consent').single();
           if (error) throw error;
           customerId = data.id;
           // If a later step fails, the retry must reuse this row: phone is
@@ -505,6 +521,17 @@ export default function BillScreen() {
         />
       )}
     </Field>
+  );
+
+  // Never blocks the sale: a customer who says no still buys. Only a yes puts
+  // them in a broadcast (v_broadcast_audience filters on consent).
+  const consentToggle = (
+    <Choice
+      selected={consent} onClick={() => setConsent(!consent)} className="w-full"
+      description={consent ? 'They said yes · tap to undo' : 'Ask: “Can we WhatsApp you offers?”'}
+    >
+      OK to send offers on WhatsApp
+    </Choice>
   );
 
   // A toggle, and it no longer wipes the number: a mis-tap after typing ten
@@ -771,6 +798,7 @@ export default function BillScreen() {
           )}
 
           {isValidPhone(phone) && !customer && !declined && phoneDone && nameInput}
+            {phoneDone && !declined && consentToggle}
 
           {declineToggle}
         </section>
@@ -859,6 +887,7 @@ export default function BillScreen() {
             )}
 
             {isValidPhone(phone) && !customer && !declined && phoneDone && nameInput}
+            {phoneDone && !declined && consentToggle}
 
             {declineToggle}
           </div>

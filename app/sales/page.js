@@ -129,6 +129,7 @@ export default function SalesPage() {
   const [search, setSearch] = useState('');
   // Flagged bills whatever the range: "2 flagged" must never lead to an empty list.
   const [flaggedRows, setFlaggedRows] = useState([]);
+  const [broadcastSales, setBroadcastSales] = useState([]);
 
   // The cached staff row (components/Nav.js) answers owner-or-not on first
   // paint; the fetch below confirms it.
@@ -155,11 +156,13 @@ export default function SalesPage() {
       ? shopDayStart()
       : new Date(Date.now() - Number(effective) * 864e5).toISOString();
 
-    const [salesRes, dashRes, flagRes, fragRes] = await Promise.all([
+    const [salesRes, dashRes, flagRes, fragRes, bcRes] = await Promise.all([
       supabase.from('v_sales_enriched').select('*').gte('sold_at', since).order('sold_at', { ascending: false }),
       owner ? supabase.from('v_dashboard').select('*').single() : Promise.resolve({ data: null }),
       supabase.from('v_open_flags').select('*'),
       supabase.from('fragrances').select('id', { count: 'exact', head: true }).eq('active', true),
+      // Sales credited to a broadcast (migration 016). Owner-only under RLS.
+      owner ? supabase.from('v_broadcast_sales').select('sale_id,customer_id,price').gte('sold_at', since) : Promise.resolve({ data: [] }),
     ]);
 
     if (salesRes.error) {
@@ -178,6 +181,7 @@ export default function SalesPage() {
     setFlags(openFlags);
     setFlaggedRows(flaggedRes.data || []);
     setFragranceCount(fragRes?.count ?? 0);
+    setBroadcastSales(bcRes?.data || []);
     setStatus('ready');
   }
 
@@ -369,8 +373,23 @@ export default function SalesPage() {
 
   // Range figures on the same card as everything else. They follow the range
   // picker above them and are hidden while a filter is on.
+  const broadcastTotal = {
+    revenue: broadcastSales.reduce((s, r) => s + Number(r.price), 0),
+    buyers: new Set(broadcastSales.map((r) => r.customer_id)).size,
+  };
+
   const rangeCards = isOwner && status === 'ready' && !onlyFlagged && !modeFilter && rows.length > 0 ? (
-    <div className="grid grid-cols-2 gap-3 desk:grid-cols-3">
+    <div className="grid grid-cols-2 gap-3 desk:grid-cols-4">
+      {/* First, and the only brand-tinted card: money the broadcasts brought back. */}
+      <Card className="border-brand/40! bg-brand-subtle!">
+        <Stat
+          label="From broadcasts"
+          value={rupees(broadcastTotal.revenue)}
+          detail={broadcastTotal.buyers
+            ? `${broadcastTotal.buyers} customer${broadcastTotal.buyers === 1 ? '' : 's'} came back`
+            : 'Within 7 days of a message'}
+        />
+      </Card>
       <Card
         as="button" type="button" onClick={() => setShowTop(true)}
         className="text-left transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
@@ -387,7 +406,7 @@ export default function SalesPage() {
         <Stat label="Average bill" value={average ? rupees(average.bill) : '—'}
           detail={average ? `${average.bottles} bottles per bill` : 'No sales yet'} />
       </Card>
-      <Card className="col-span-2 desk:col-span-1">
+      <Card>
         <Stat
           label="Discounts"
           value={discounts.offers + discounts.approved > 0 ? `${rupees(discounts.offers + discounts.approved)} off` : 'None'}
