@@ -160,9 +160,14 @@ function Thread({ conv, onBack, onChanged }) {
     return () => clearInterval(t);
   }, [load]);
 
-  // Newest at the bottom, like every chat app.
+  // Newest at the bottom, like every chat app. Desktop scrolls the message pane;
+  // on a phone the page scrolls, and the sticky reply box would cover the last
+  // message if only the pane's end were brought into view — so go to the bottom.
   const count = messages.length;
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [count]);
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: 'end' });
+    window.scrollTo(0, document.documentElement.scrollHeight);
+  }, [count]);
 
   async function send() {
     const text = draft.trim();
