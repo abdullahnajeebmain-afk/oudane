@@ -49,7 +49,8 @@ WHATSAPP_BUSINESS_ACCOUNT_ID=28116073228003262
 WHATSAPP_ACCESS_TOKEN=         # regenerate in the Meta dashboard; lasts 24h
 WHATSAPP_VERIFY_TOKEN=         # any string you invent; Meta echoes it back
 SUPABASE_SERVICE_ROLE_KEY=     # Supabase -> Settings -> API
-GEMINI_API_KEY=                # Phase 2 only
+GEMINI_API_KEY=                # Phase 2 only — use a paid-tier key (free tier may use prompts to improve Google's products)
+GEMINI_MODEL=                  # optional; defaults to gemini-2.5-flash
 ```
 
 **Meta app:** OUDANE-CRM, portfolio AutomatedSolutions (unverified).
@@ -328,6 +329,22 @@ list**. Never leave the customer waiting.
 Prompt must state: classify perfume enquiries only, return JSON only, return
 `clear: false` for anything not about buying perfume. That scope line is what
 keeps it a sales bot rather than a general assistant.
+
+**Built 15 Sept 2026, widened** (`lib/gemini.js`, `lib/shopFacts.js`,
+`lib/waIntent.js`; check: `node lib/waBot.check.mjs`). The model classifies the
+whole message, in any language, into `intent` (pick_fragrance, pick_size,
+reserve, see_menu, shop_question, wants_human, asks_if_bot, closing, unclear)
+plus `fragrance_id`, `size_ml`, `faq_key` and `confident`. It still never writes
+to the customer: shop questions are answered only from `FACTS` (null answer →
+staff), prices and stock from the database. Output is sanitised to known ids,
+sizes and keys. Direct name and size matches skip the model.
+
+Rules added alongside, which apply with or without the model:
+- **Two strikes:** two messages in a row the bot can't use hand off to staff.
+- **Staff reply pauses the bot** for that chat (released by Mark handled or 24h).
+- **Handoff wording follows shop hours** (`HOURS`, placeholder 10 am–9 pm).
+- English "wants a person" phrases no longer fire on "someone"/"person" alone;
+  common Hindi/Urdu phrasings are matched without the model.
 
 ## 12. Testing without a real customer
 
