@@ -50,7 +50,7 @@ WHATSAPP_ACCESS_TOKEN=         # regenerate in the Meta dashboard; lasts 24h
 WHATSAPP_VERIFY_TOKEN=         # any string you invent; Meta echoes it back
 SUPABASE_SERVICE_ROLE_KEY=     # Supabase -> Settings -> API
 GEMINI_API_KEY=                # Phase 2 only — use a paid-tier key (free tier may use prompts to improve Google's products)
-GEMINI_MODEL=                  # optional; defaults to gemini-2.5-flash
+GEMINI_MODEL=                  # optional; defaults to gemini-3.5-flash-lite, retries on gemini-flash-lite-latest
 ```
 
 **Meta app:** OUDANE-CRM, portfolio AutomatedSolutions (unverified).
