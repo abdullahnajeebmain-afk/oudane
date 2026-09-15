@@ -70,19 +70,20 @@ export default function Nav() {
 
   // Counts that end in money: reservations waiting to be collected, and for the
   // owner, bills flagged for review. Refreshed on every navigation.
-  // ponytail: refetch per navigation, two head-only counts; subscribe to
-  // realtime if they ever need to move without a tap.
+  // ponytail: refetch per navigation (open reservation ids + a head count);
+  // subscribe to realtime if they ever need to move without a tap.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const [res, flags] = await Promise.all([
-        supabase.from('reservations').select('id', { count: 'exact', head: true })
-          .in('status', ['requested', 'confirmed']),
+        // Rows are bottles; a reservation of three is one customer to serve.
+        supabase.from('reservations').select('id,group_id').in('status', ['requested', 'confirmed']),
         who?.is_owner
           ? supabase.from('sale_flags').select('id', { count: 'exact', head: true }).is('resolved_at', null)
           : Promise.resolve({ count: 0 }),
       ]);
-      if (!cancelled) setCounts({ reservations: res.count || 0, flags: flags.count || 0 });
+      const open = new Set((res.data || []).map((r) => r.group_id || r.id)).size;
+      if (!cancelled) setCounts({ reservations: open, flags: flags.count || 0 });
     })();
     return () => { cancelled = true; };
   }, [path, who?.is_owner]);

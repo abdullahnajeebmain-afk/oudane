@@ -143,40 +143,50 @@ export default function BillScreen() {
   }, []);
 
   // ---- arriving from "Bill it now" on the Reservations screen -------------
-  // The link is /?reservation=..&phone=..&fragrance=..&size=.. — read once, on
-  // arrival. Read from window.location rather than useSearchParams: this route
-  // is prerendered, and that hook would force a Suspense boundary around the
-  // whole screen for a value only wanted on mount. Waits for fragrances,
-  // because the line needs the real name and price, then strips the query so a
-  // mid-sale refresh cannot add the same line twice.
+  // The link is /?reservations=id,id&phone=.. — read once, on arrival. One
+  // reservation can hold several bottles, so the rows are fetched rather than
+  // squeezed into the URL. Read from window.location rather than
+  // useSearchParams: this route is prerendered, and that hook would force a
+  // Suspense boundary around the whole screen for a value only wanted on mount.
+  // Waits for fragrances, because the lines need real names and prices, then
+  // strips the query so a mid-sale refresh cannot add the same lines twice.
   const prefilled = useRef(false);
   useEffect(() => {
     if (prefilled.current || fragrances.length === 0) return;
     prefilled.current = true;
 
     const q = new URLSearchParams(window.location.search);
-    const id = q.get('reservation');
-    if (!id) return;
+    const ids = (q.get('reservations') || '').split(',').filter(Boolean);
+    if (!ids.length) return;
+    window.history.replaceState(null, '', window.location.pathname);
 
     const p = cleanPhone(q.get('phone') || '');
     if (isValidPhone(p)) setPhone(p);          // triggers the lookup below
 
-    const size = Number(q.get('size')) === 100 ? 100 : 50;
-    const fragranceId = q.get('fragrance');
-    const f = fragrances.find((x) => x.id === fragranceId);
+    (async () => {
+      const { data, error: rErr } = await supabase
+        .from('reservations').select('id,fragrance_id,size_ml').in('id', ids);
+      if (rErr || !data?.length) { setError('Could not load the reservation. Add the bottles by hand.'); return; }
 
-    // A deactivated fragrance still arms the reservation — the customer is
-    // standing there; staff pick the line by hand.
-    if (f) {
-      setCart([{
-        key: Date.now() + Math.random(),
-        fragranceId: f.id, name: f.name,
-        size, listPrice: priceFor(f, size), manual: null, qty: 1,
-      }]);
-    }
-    setReservation({ id, fragranceId, size, name: f?.name || null });
+      const items = data.map((r) => ({
+        id: r.id, fragranceId: r.fragrance_id, size: r.size_ml,
+        name: fragrances.find((x) => x.id === r.fragrance_id)?.name || null,
+      }));
 
-    window.history.replaceState(null, '', window.location.pathname);
+      // Same fragrance and size reserved twice becomes one line of quantity 2.
+      // A deactivated fragrance still arms the reservation — the customer is
+      // standing there; staff add that line by hand.
+      const lines = [];
+      items.forEach((it) => {
+        const f = fragrances.find((x) => x.id === it.fragranceId);
+        if (!f) return;
+        const same = lines.find((l) => l.fragranceId === f.id && l.size === it.size);
+        if (same) same.qty += 1;
+        else lines.push({ key: Date.now() + Math.random(), fragranceId: f.id, name: f.name, size: it.size, listPrice: priceFor(f, it.size), manual: null, qty: 1 });
+      });
+      setCart(lines);
+      setReservation({ items });
+    })();
   }, [fragrances]);
 
   // ---- draft: a bill in progress survives leaving the screen --------------
@@ -191,7 +201,8 @@ export default function BillScreen() {
       const d = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
       if (d) {
         setPhone(d.phone || ''); setName(d.name || ''); setDeclined(!!d.declined);
-        setCart(d.cart || []); setReservation(d.reservation || null);
+        // A draft from before multi-bottle reservations has no items; drop the link.
+        setCart(d.cart || []); setReservation(d.reservation?.items ? d.reservation : null);
         setBillOfferId(d.billOfferId || null);
         if (d.saleDate && d.saleDate !== todayISO()) { setSaleDate(d.saleDate); setShowDate(true); }
       }
@@ -400,16 +411,18 @@ export default function BillScreen() {
       let collected = '';
       if (reservation) {
         try {
-          // Point sale_id at the bottle actually reserved, not just the first
-          // row: the bill may hold several fragrances.
-          const match = (saved || []).find(
-            (r) => r.fragrance_id === reservation.fragranceId && r.size_ml === reservation.size
-          ) || (saved || [])[0];
-
-          const { error: rErr } = await supabase.from('reservations')
-            .update({ status: 'collected', sale_id: match?.id ?? null })
-            .eq('id', reservation.id);
-          if (rErr) throw rErr;
+          // Each reserved bottle points at the sale row for that same bottle,
+          // and no two point at one row. A bottle swapped for something else at
+          // the counter still closes, linked to nothing.
+          const free = [...(saved || [])];
+          for (const it of reservation.items) {
+            const i = free.findIndex((r) => r.fragrance_id === it.fragranceId && r.size_ml === it.size);
+            const match = i >= 0 ? free.splice(i, 1)[0] : null;
+            const { error: rErr } = await supabase.from('reservations')
+              .update({ status: 'collected', sale_id: match?.id ?? null })
+              .eq('id', it.id);
+            if (rErr) throw rErr;
+          }
           collected = ' · reservation collected';
         } catch (e) {
           // The sale stands. Only the link failed, and it is fixable later —
@@ -577,9 +590,14 @@ export default function BillScreen() {
   const reservationBanner = reservation ? (
     <Banner
       tone="info"
-      title={reservation.name ? `Reserved: ${reservation.name} ${reservation.size} ml` : 'Billing a reservation'}
+      title={reservation.items.length === 1 && reservation.items[0].name
+        ? `Reserved: ${reservation.items[0].name} ${reservation.items[0].size} ml`
+        : `Reserved: ${reservation.items.length} bottles`}
       action={<Button size="sm" onClick={() => setReservation(null)}>Not this sale</Button>}
     >
+      {reservation.items.length > 1 && (
+        <span className="block">{reservation.items.map((it) => `${it.name || 'Fragrance'} ${it.size} ml`).join(', ')}</span>
+      )}
       Paying for this bill marks it collected.
     </Banner>
   ) : null;

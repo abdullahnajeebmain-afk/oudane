@@ -1,8 +1,13 @@
 // FILE: oudane/app/reservations/page.js
 //
 // A reservation is not a sale. No stock moves and nothing is deducted until the
-// bottle is actually billed at the counter — reservations.sale_id links the two
-// so conversion is measurable.
+// bottles are actually billed at the counter — reservations.sale_id links each
+// bottle to its sale row so conversion is measurable.
+//
+// One reservation can hold several bottles (migration 015). Each bottle is its
+// own row, as sales are; rows reserved together share group_id, and the view's
+// group_key folds them back into one reservation here. Every action — confirm,
+// cancel, bill — applies to the whole reservation.
 //
 // There is no "mark collected" action on purpose. A reservation that produced
 // no sale was never collected, so the only way to close one as collected is to
@@ -20,10 +25,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { supabase, cleanPhone, isValidPhone, DEFAULT_PRICES, SIZES } from '../../lib/supabase';
 import {
-  Badge, Banner, Button, Card, Choice, EmptyState, Field, List, ListRow, PageHeader,
+  Badge, Banner, Button, Card, Choice, EmptyState, Field, IconButton, List, ListRow, PageHeader,
   Segmented, Select, Sheet, TextArea, TextInput,
 } from '../../components/ui';
-import { IconPlus } from '../../components/icons';
+import { IconClose, IconPlus } from '../../components/icons';
 
 // The reason decides the message, and whether one can be sent at all.
 //   template — must go as an approved template, because by the time this is
@@ -39,7 +44,12 @@ const CANCEL_REASONS = [
 const rupees = (n) => `₹${Number(n || 0).toLocaleString('en-IN')}`;
 const firstName = (n) => String(n || '').trim().split(/\s+/)[0] || 'there';
 const phoneText = (p) => (p && p.length === 10 ? `+91 ${p.slice(0, 5)} ${p.slice(5)}` : p || '');
-const isOpen = (r) => r.status === 'requested' || r.status === 'confirmed';
+const isOpenStatus = (s) => s === 'requested' || s === 'confirmed';
+
+// "Oud Classic 50ml", "Oud Classic 50ml and Rose Attar 100ml",
+// "Oud Classic 50ml, Rose Attar 100ml and Musk Soft 50ml" — for messages.
+const andList = (parts) =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 
 function ago(iso) {
   const mins = Math.floor((Date.now() - new Date(iso)) / 60000);
@@ -63,6 +73,16 @@ const StatusBadge = ({ status }) => {
   return <Badge tone={tone}>{text}</Badge>;
 };
 
+// One status for the reservation: anything still waiting on the shop wins,
+// then confirmed; a reservation is cancelled only when every bottle is.
+function groupStatus(items) {
+  const s = items.map((it) => it.status);
+  if (s.includes('requested')) return 'requested';
+  if (s.includes('confirmed')) return 'confirmed';
+  if (s.every((x) => x === 'cancelled')) return 'cancelled';
+  return 'collected';
+}
+
 // A reply window is open for 24 hours after the customer's last inbound message.
 // Outside it Meta blocks free text, so the UI must not offer a box that cannot
 // send — that is how you get a message that reports success and never arrives.
@@ -77,7 +97,7 @@ export default function ReservationsPage() {
   const [convs, setConvs] = useState({});      // phone -> last_inbound_at
   const [visits, setVisits] = useState({});    // phone -> distinct bills
   const [view, setView] = useState('open');
-  const [openId, setOpenId] = useState(null);
+  const [openKey, setOpenKey] = useState(null);
   const [mode, setMode] = useState(null);      // null | 'add' | 'cancel'
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -113,38 +133,72 @@ export default function ReservationsPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  const openCount = rows.filter(isOpen).length;
+  const priceOf = useCallback((row) => {
+    const f = frs.find((x) => x.id === meta[row.id]?.fragrance_id);
+    const p = f ? (row.size_ml === 50 ? f.price_50 : f.price_100) : null;
+    return p ?? DEFAULT_PRICES[row.size_ml] ?? 0;
+  }, [frs, meta]);
+
+  // Bottles folded into reservations. Rows arrive newest first, so the first
+  // row seen carries the group's time.
+  const groups = useMemo(() => {
+    const m = new Map();
+    rows.forEach((r) => {
+      const key = r.group_key || r.id;
+      if (!m.has(key)) {
+        m.set(key, { key, phone: r.phone, customer_name: r.customer_name, created_at: r.created_at, source: r.source, note: r.note, items: [] });
+      }
+      m.get(key).items.push(r);
+    });
+    return [...m.values()].map((g) => {
+      const status = groupStatus(g.items);
+      const live = g.items.filter((it) => it.status !== 'cancelled');
+      return {
+        ...g, status, open: isOpenStatus(status),
+        total: (live.length ? live : g.items).reduce((s, it) => s + priceOf(it), 0),
+        lowOil: g.items.some((it) => it.can_make === false && isOpenStatus(it.status)),
+        wants: g.items.map((it) => `${it.fragrance_name} ${it.size_ml} ml`).join(', '),
+      };
+    });
+  }, [rows, priceOf]);
+
+  const openCount = groups.filter((g) => g.open).length;
 
   // Open: requests waiting on the shop first, then confirmed, newest first within.
   const shown = useMemo(() => {
     if (view === 'open') {
-      return rows.filter(isOpen).sort((a, b) =>
+      return groups.filter((g) => g.open).sort((a, b) =>
         (a.status === 'requested' ? 0 : 1) - (b.status === 'requested' ? 0 : 1));
     }
-    if (view === 'closed') return rows.filter((r) => !isOpen(r));
-    return rows;
-  }, [rows, view]);
+    if (view === 'closed') return groups.filter((g) => !g.open);
+    return groups;
+  }, [groups, view]);
 
-  const open = openId ? rows.find((r) => r.id === openId) || null : null;
-
-  function priceOf(row) {
-    const f = frs.find((x) => x.id === meta[row.id]?.fragrance_id);
-    const p = f ? (row.size_ml === 50 ? f.price_50 : f.price_100) : null;
-    return p ?? DEFAULT_PRICES[row.size_ml] ?? 0;
-  }
+  const open = openKey ? groups.find((g) => g.key === openKey) || null : null;
 
   const totals = useMemo(() => {
-    const collected = rows.filter((r) => r.status === 'collected').length;
-    const closed = rows.filter((r) => !isOpen(r)).length;
+    const collected = groups.filter((g) => g.status === 'collected').length;
+    const closed = groups.filter((g) => !g.open).length;
     return { collected, closed, rate: closed ? Math.round((collected / closed) * 100) : null };
-  }, [rows]);
+  }, [groups]);
 
-  const close = () => { setOpenId(null); setMode(null); };
+  const close = () => { setOpenKey(null); setMode(null); };
   const changed = () => { close(); load(); };
-  const addNew = () => { setOpenId(null); setMode('add'); };
+  const addNew = () => { setOpenKey(null); setMode('add'); };
+  const pick = (g) => { setMode(null); setOpenKey(g.key); };
 
-  const fid = open ? meta[open.id]?.fragrance_id : null;
-  const need = open ? (open.size_ml * (frs.find((f) => f.id === fid)?.oil_pct || 0)) / 100 : 0;
+  // Bottles the shop can't make right now, with the numbers that say why.
+  const shortages = (g) => g.items
+    .filter((it) => it.can_make === false && isOpenStatus(it.status))
+    .map((it) => {
+      const fid = meta[it.id]?.fragrance_id;
+      const pct = frs.find((f) => f.id === fid)?.oil_pct || 0;
+      return { id: it.id, name: it.fragrance_name, size: it.size_ml, need: (it.size_ml * pct) / 100, left: fid != null ? oil[fid] : null };
+    });
+
+  const itemsSubtitle = (g) => (g.items.length === 1
+    ? `${g.items[0].fragrance_name} · ${g.items[0].size_ml} ml`
+    : `${g.items.length} bottles · ${g.items.map((it) => it.fragrance_name).join(', ')}`);
 
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
@@ -177,15 +231,15 @@ export default function ReservationsPage() {
           <>
             {/* phone */}
             <List className="desk:hidden">
-              {shown.map((r) => (
+              {shown.map((g) => (
                 <ListRow
-                  key={r.id} onClick={() => { setMode(null); setOpenId(r.id); }}
-                  title={r.customer_name || phoneText(r.phone)}
-                  subtitle={`${r.fragrance_name} · ${r.size_ml} ml · ${ago(r.created_at)}`}
+                  key={g.key} onClick={() => pick(g)}
+                  title={g.customer_name || phoneText(g.phone)}
+                  subtitle={`${itemsSubtitle(g)} · ${ago(g.created_at)}`}
                   trailing={
                     <span className="flex flex-col items-end gap-1">
-                      <span className={`text-body-sm font-semibold tabular-nums ${isOpen(r) ? '' : 'text-fg-muted'}`}>{rupees(priceOf(r))}</span>
-                      {r.can_make === false && isOpen(r) ? <Badge tone="warning">Low oil</Badge> : <StatusBadge status={r.status} />}
+                      <span className={`text-body-sm font-semibold tabular-nums ${g.open ? '' : 'text-fg-muted'}`}>{rupees(g.total)}</span>
+                      {g.lowOil ? <Badge tone="warning">Low oil</Badge> : <StatusBadge status={g.status} />}
                     </span>
                   }
                 />
@@ -197,37 +251,41 @@ export default function ReservationsPage() {
               <table className="w-full border-collapse text-body-sm">
                 <thead>
                   <tr className="border-b border-border bg-subtle/60 text-left text-small font-medium text-fg-secondary">
-                    <th className="w-[26%] px-4 py-2.5 font-medium">Customer</th>
-                    <th className="w-[30%] px-4 py-2.5 font-medium">Wants</th>
+                    <th className="w-[24%] px-4 py-2.5 font-medium">Customer</th>
+                    <th className="w-[34%] px-4 py-2.5 font-medium">Wants</th>
                     <th className="px-4 py-2.5 font-medium">Status</th>
                     <th className="px-4 py-2.5 font-medium">Asked</th>
                     <th className="px-4 py-2.5 text-right font-medium">Value</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {shown.map((r) => (
+                  {shown.map((g) => (
                     <tr
-                      key={r.id} tabIndex={0}
-                      onClick={() => { setMode(null); setOpenId(r.id); }}
-                      onKeyDown={(e) => { if (e.key === 'Enter') { setMode(null); setOpenId(r.id); } }}
+                      key={g.key} tabIndex={0}
+                      onClick={() => pick(g)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') pick(g); }}
                       className="cursor-pointer outline-none transition-colors hover:bg-subtle focus-visible:bg-subtle"
                     >
                       <td className="px-4 py-3">
-                        <div className="font-medium">{r.customer_name || phoneText(r.phone)}</div>
-                        <div className="text-small text-fg-muted tabular-nums">{r.customer_name ? phoneText(r.phone) : 'No name'}</div>
+                        <div className="font-medium">{g.customer_name || phoneText(g.phone)}</div>
+                        <div className="text-small text-fg-muted tabular-nums">{g.customer_name ? phoneText(g.phone) : 'No name'}</div>
                       </td>
                       <td className="px-4 py-3">
-                        <div>{r.fragrance_name} <span className="text-fg-muted">· {r.size_ml} ml</span></div>
+                        {g.items.map((it) => (
+                          <div key={it.id} className={it.status === 'cancelled' ? 'text-fg-muted line-through' : ''}>
+                            {it.fragrance_name} <span className="text-fg-muted">· {it.size_ml} ml</span>
+                          </div>
+                        ))}
                       </td>
                       <td className="px-4 py-3">
                         <span className="flex flex-wrap gap-1.5">
-                          <StatusBadge status={r.status} />
-                          {r.can_make === false && isOpen(r) && <Badge tone="warning">Low oil</Badge>}
+                          <StatusBadge status={g.status} />
+                          {g.lowOil && <Badge tone="warning">Low oil</Badge>}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-fg-muted tabular-nums">{ago(r.created_at)}</td>
-                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${isOpen(r) ? '' : 'text-fg-muted'}`}>
-                        {rupees(priceOf(r))}
+                      <td className="px-4 py-3 text-fg-muted tabular-nums">{ago(g.created_at)}</td>
+                      <td className={`px-4 py-3 text-right font-semibold tabular-nums ${g.open ? '' : 'text-fg-muted'}`}>
+                        {rupees(g.total)}
                       </td>
                     </tr>
                   ))}
@@ -238,7 +296,7 @@ export default function ReservationsPage() {
         )}
 
         <p className="text-small text-fg-muted">
-          Reserving doesn’t hold stock — nothing is deducted until the bottle is billed.
+          Reserving doesn’t hold stock — nothing is deducted until the bottles are billed.
           {totals.rate !== null && (
             <span className="tabular-nums"> {totals.collected} of {totals.closed} closed reservations became sales ({totals.rate}%).</span>
           )}
@@ -248,9 +306,8 @@ export default function ReservationsPage() {
       {mode === 'add' && <AddReservation fragrances={frs} onClose={close} onCreated={changed} />}
       {open && mode !== 'add' && (
         <DetailSheet
-          row={open} price={priceOf(open)} fragranceId={fid}
-          visits={visits[open.phone] || 0} canMessage={windowOpen(convs[open.phone])}
-          oilLeft={fid != null ? oil[fid] : null} oilNeeded={need}
+          group={open} priceOf={priceOf} visits={visits[open.phone] || 0}
+          canMessage={windowOpen(convs[open.phone])} shortages={shortages(open)}
           cancelling={mode === 'cancel'}
           onClose={close} onChanged={changed}
           onCancelClick={() => setMode('cancel')} onBackFromCancel={() => setMode(null)}
@@ -278,7 +335,7 @@ function Detail({ label, value }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-2.5">
       <dt className="text-body-sm text-fg-muted">{label}</dt>
-      <dd className="text-body-sm font-medium tabular-nums">{value}</dd>
+      <dd className="text-right text-body-sm font-medium tabular-nums">{value}</dd>
     </div>
   );
 }
@@ -286,7 +343,7 @@ function Detail({ label, value }) {
 /* ------------------------------------------------------------ details ---- */
 
 function DetailSheet({
-  row, price, fragranceId, visits, canMessage, oilLeft, oilNeeded,
+  group, priceOf, visits, canMessage, shortages,
   onClose, onChanged, onCancelClick, cancelling, onBackFromCancel,
 }) {
   const [busy, setBusy] = useState(false);
@@ -294,31 +351,33 @@ function DetailSheet({
   const [reason, setReason] = useState('');
   const [draft, setDraft] = useState('');
 
-  const openStatus = isOpen(row);
   const rule = CANCEL_REASONS.find(([k]) => k === reason)?.[3];
-  const who = row.customer_name || phoneText(row.phone);
+  const who = group.customer_name || phoneText(group.phone);
+  // Actions apply to the bottles still open; collected or cancelled ones stay put.
+  const openItems = group.items.filter((it) => isOpenStatus(it.status));
+  const openTotal = openItems.reduce((s, it) => s + priceOf(it), 0);
+  const bottlesText = andList(openItems.map((it) => `${it.fragrance_name} ${it.size_ml}ml`));
 
   const defaultMessage = useMemo(() => {
-    const name = firstName(row.customer_name);
+    const name = firstName(group.customer_name);
     if (reason === 'out_of_stock') {
-      return `Hi ${name}, sorry — we have run out of ${row.fragrance_name} and cannot prepare your `
-           + `${row.size_ml}ml at the moment. We will message you as soon as it is back in. `
-           + 'Would you like to try something similar meanwhile?';
+      return `Hi ${name}, sorry — we cannot prepare your ${bottlesText} at the moment. `
+           + 'We will message you as soon as it is back in. Would you like to try something similar meanwhile?';
     }
     if (reason === 'customer_cancelled') {
-      return `Hi ${name}, we have cancelled your ${row.fragrance_name} ${row.size_ml}ml as requested. `
+      return `Hi ${name}, we have cancelled your ${bottlesText} as requested. `
            + 'Message us any time if you change your mind.';
     }
     return '';
-  }, [reason, row]);
+  }, [reason, group.customer_name, bottlesText]);
 
   useEffect(() => { setDraft(defaultMessage); }, [defaultMessage]);
 
-  async function setStatus(status, extra = {}) {
+  async function setStatus(ids, status, extra = {}) {
     const { data: auth } = await supabase.auth.getUser();
     const { error } = await supabase.from('reservations')
       .update({ status, updated_at: new Date().toISOString(), updated_by: auth?.user?.id ?? null, ...extra })
-      .eq('id', row.id);
+      .in('id', ids);
     if (error) throw error;
   }
 
@@ -327,15 +386,16 @@ function DetailSheet({
   async function confirm() {
     setBusy(true); setErr('');
     try {
-      await setStatus('confirmed');
+      await setStatus(openItems.filter((it) => it.status === 'requested').map((it) => it.id), 'confirmed');
       // Best effort: the reservation is confirmed either way. A failed message
-      // must not leave the row stuck in requested.
+      // must not leave the rows stuck in requested.
       if (canMessage) {
         try {
           await sendMessage({
-            to: row.phone,
-            text: `Hi ${firstName(row.customer_name)}, your ${row.fragrance_name} ${row.size_ml}ml is `
-                + `reserved and will be ready at the shop. ${rupees(price)}, nothing to pay now.`,
+            to: group.phone,
+            text: `Hi ${firstName(group.customer_name)}, your ${bottlesText} `
+                + `${openItems.length === 1 ? 'is' : 'are'} reserved and will be ready at the shop. `
+                + `${rupees(openTotal)}, nothing to pay now.`,
           });
         } catch (e) { setErr(`Confirmed, but the message didn’t send: ${e.message}`); }
       }
@@ -352,32 +412,33 @@ function DetailSheet({
           // The window has closed by the time a no-show is obvious, so this can
           // only go as the approved template.
           await sendMessage({
-            to: row.phone,
+            to: group.phone,
             template: 'reservation_followup',
-            variables: [firstName(row.customer_name), row.fragrance_name, `${row.size_ml}ml`],
+            variables: [
+              firstName(group.customer_name),
+              andList(openItems.map((it) => it.fragrance_name)),
+              andList([...new Set(openItems.map((it) => `${it.size_ml}ml`))]),
+            ],
           });
         } else {
-          await sendMessage({ to: row.phone, text: draft });
+          await sendMessage({ to: group.phone, text: draft });
         }
       }
-      await setStatus('cancelled', {
-        note: [row.note, `cancelled: ${reason.replace(/_/g, ' ')}`].filter(Boolean).join(' · '),
+      await setStatus(openItems.map((it) => it.id), 'cancelled', {
+        note: [group.note, `cancelled: ${reason.replace(/_/g, ' ')}`].filter(Boolean).join(' · '),
       });
       onChanged();
     } catch (e) { setErr(plain(e)); } finally { setBusy(false); }
   }
 
   function billItNow() {
-    // Hands the bill screen everything it needs to pre-fill. Completing that
-    // sale is what marks this collected — there is no other route to it.
-    const q = new URLSearchParams({
-      reservation: row.id, phone: row.phone,
-      fragrance: fragranceId || '', size: String(row.size_ml),
-    });
+    // The bill screen fetches these rows and adds every bottle. Completing that
+    // sale is what marks them collected — there is no other route to it.
+    const q = new URLSearchParams({ reservations: openItems.map((it) => it.id).join(','), phone: group.phone });
     window.location.href = `/?${q.toString()}`;
   }
 
-  const summary = `${row.fragrance_name} · ${row.size_ml} ml · ${rupees(price)}`;
+  const summary = `${openItems.length === 1 ? `${openItems[0].fragrance_name} · ${openItems[0].size_ml} ml` : `${openItems.length} bottles`} · ${rupees(openTotal)}`;
 
   /* ---- cancel ---- */
   if (cancelling) {
@@ -430,9 +491,9 @@ function DetailSheet({
             <div>
               <p className="mb-1.5 text-body-sm font-medium">Message</p>
               <p className="rounded-control bg-subtle p-3 text-body-sm leading-relaxed">
-                Hi {firstName(row.customer_name)}, we set aside your {row.fragrance_name} in {row.size_ml}ml
-                but have not seen you at the shop yet. It is still available if you would like it. Reply to
-                this message and we will keep it ready for you.
+                Hi {firstName(group.customer_name)}, we set aside your {andList(openItems.map((it) => it.fragrance_name))} in{' '}
+                {andList([...new Set(openItems.map((it) => `${it.size_ml}ml`))])} but have not seen you at the shop yet. It is still
+                available if you would like it. Reply to this message and we will keep it ready for you.
               </p>
               <p className="mt-1.5 text-small text-fg-muted">Approved WhatsApp wording — it can’t be edited.</p>
             </div>
@@ -450,22 +511,22 @@ function DetailSheet({
   return (
     <Sheet
       title={who} onClose={onClose}
-      footer={openStatus && (
+      footer={group.open && (
         <div className="space-y-2">
           <div className="flex flex-col gap-2 desk:flex-row-reverse">
-            {row.status === 'requested' && (
+            {group.status === 'requested' && (
               <Button tone="primary" block className="desk:w-auto" disabled={busy} onClick={confirm}>
                 {busy ? 'Confirming…' : canMessage ? 'Confirm and message' : 'Confirm'}
               </Button>
             )}
-            <Button tone={row.status === 'confirmed' ? 'primary' : 'secondary'} block className="desk:w-auto" onClick={billItNow}>
+            <Button tone={group.status === 'confirmed' ? 'primary' : 'secondary'} block className="desk:w-auto" onClick={billItNow}>
               Bill it now
             </Button>
             <Button tone="destructive-soft" block className="desk:mr-auto desk:w-auto" onClick={onCancelClick}>
               Cancel reservation
             </Button>
           </div>
-          {row.status === 'requested' && !canMessage && (
+          {group.status === 'requested' && !canMessage && (
             <p className="text-small text-fg-muted">Their reply window is closed, so confirming won’t message them.</p>
           )}
         </div>
@@ -473,31 +534,51 @@ function DetailSheet({
     >
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusBadge status={row.status} />
+          <StatusBadge status={group.status} />
           <span className="text-small text-fg-muted tabular-nums">
-            {row.customer_name ? `${phoneText(row.phone)} · ` : ''}Asked {ago(row.created_at)} · {row.source === 'whatsapp' ? 'WhatsApp' : 'In the shop'}
+            {group.customer_name ? `${phoneText(group.phone)} · ` : ''}Asked {ago(group.created_at)} · {group.source === 'whatsapp' ? 'WhatsApp' : 'In the shop'}
           </span>
         </div>
 
         {err && <Banner tone="critical" title="Something went wrong">{err}</Banner>}
 
-        {row.can_make === false && openStatus && (
-          <Banner tone="warning" title="Not enough oil to make this">
-            A {row.size_ml} ml needs about {Math.round(oilNeeded)} ml of {row.fragrance_name}
-            {oilLeft != null ? `; about ${Math.max(0, Math.round(oilLeft))} ml is left` : ''}. Restock before confirming, or cancel as out of stock.
+        {shortages.length > 0 && (
+          <Banner tone="warning" title={shortages.length === 1 ? 'Not enough oil to make this' : `Not enough oil for ${shortages.length} bottles`}>
+            {shortages.map((s) => (
+              <span key={s.id} className="block tabular-nums">
+                {s.name} {s.size} ml needs about {Math.round(s.need)} ml{s.left != null ? `; about ${Math.max(0, Math.round(s.left))} ml left` : ''}.
+              </span>
+            ))}
+            <span className="mt-1 block">Restock before confirming, or cancel as out of stock.</span>
           </Banner>
         )}
 
-        <dl className="divide-y divide-border border-y border-border">
-          <Detail label="Fragrance" value={row.fragrance_name} />
-          <Detail label="Size" value={`${row.size_ml} ml`} />
-          <Detail label="Price" value={rupees(price)} />
+        <div>
+          <p className="mb-1.5 text-body-sm font-semibold">{group.items.length === 1 ? 'Bottle' : `${group.items.length} bottles`}</p>
+          <ul className="divide-y divide-border border-y border-border">
+            {group.items.map((it) => (
+              <li key={it.id} className="flex items-center justify-between gap-3 py-2.5">
+                <span className={`min-w-0 text-body-sm ${it.status === 'cancelled' ? 'text-fg-muted line-through' : ''}`}>
+                  {it.fragrance_name} <span className="text-fg-muted">· {it.size_ml} ml</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {it.can_make === false && isOpenStatus(it.status) && <Badge tone="warning">Low oil</Badge>}
+                  {it.status !== group.status && <StatusBadge status={it.status} />}
+                  <span className="text-body-sm font-medium tabular-nums">{rupees(priceOf(it))}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
+        <dl className="divide-y divide-border border-b border-border">
+          <Detail label="Total" value={rupees(group.total)} />
           <Detail label="Bought before" value={visits ? `${visits} time${visits === 1 ? '' : 's'}` : 'First time'} />
-          {row.note && <Detail label="Note" value={row.note} />}
+          {group.note && <Detail label="Note" value={group.note} />}
         </dl>
 
-        {row.status === 'collected' && <Banner tone="success" title="Collected — this became a sale" />}
-        {row.status === 'cancelled' && <Banner tone="info" title="Cancelled" />}
+        {group.status === 'collected' && <Banner tone="success" title="Collected — this became a sale" />}
+        {group.status === 'cancelled' && <Banner tone="info" title="Cancelled" />}
       </div>
     </Sheet>
   );
@@ -505,12 +586,13 @@ function DetailSheet({
 
 /* ------------------------------------------------------------ add ------- */
 
+const newLine = () => ({ key: Math.random(), fragranceId: '', size: 50 });
+
 function AddReservation({ fragrances, onClose, onCreated }) {
   const [phone, setPhone] = useState('');
   const [customer, setCustomer] = useState(null);
   const [visits, setVisits] = useState(0);
-  const [fragranceId, setFragranceId] = useState('');
-  const [size, setSize] = useState(50);
+  const [lines, setLines] = useState([newLine()]);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -535,26 +617,35 @@ function AddReservation({ fragrances, onClose, onCreated }) {
     return () => { cancelled = true; };
   }, [phone]);
 
-  const f = fragrances.find((x) => x.id === fragranceId);
-  const priceFor = (s) => (f ? (s === 50 ? f.price_50 : f.price_100) : DEFAULT_PRICES[s]);
+  const priceFor = (fragranceId, size) => {
+    const f = fragrances.find((x) => x.id === fragranceId);
+    return f ? (size === 50 ? f.price_50 : f.price_100) ?? DEFAULT_PRICES[size] : DEFAULT_PRICES[size];
+  };
+  const update = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+
+  const chosen = lines.filter((l) => l.fragranceId);
+  const total = chosen.reduce((s, l) => s + priceFor(l.fragranceId, l.size), 0);
   const validPhone = isValidPhone(phone);
-  const ready = validPhone && fragranceId && !busy;
-  const missing = !validPhone ? 'Enter a 10-digit phone number' : !fragranceId ? 'Choose a fragrance' : '';
+  const ready = validPhone && chosen.length > 0 && !busy;
+  const missing = !validPhone ? 'Enter a 10-digit phone number' : !chosen.length ? 'Choose a fragrance' : '';
 
   async function create() {
     if (!ready) return;
     setBusy(true); setErr('');
     const { data: auth } = await supabase.auth.getUser();
-    const { error } = await supabase.from('reservations').insert({
+    // Bottles reserved together share a group; a single bottle needs none.
+    const groupId = chosen.length > 1 ? crypto.randomUUID() : null;
+    const { error } = await supabase.from('reservations').insert(chosen.map((l) => ({
       customer_id: customer?.id ?? null,
       phone,
-      fragrance_id: fragranceId,
-      size_ml: size,
+      fragrance_id: l.fragranceId,
+      size_ml: l.size,
       status: 'requested',
       source: 'manual',
       note: note || null,
+      group_id: groupId,
       updated_by: auth?.user?.id ?? null,
-    });
+    })));
     setBusy(false);
     if (error) {
       setErr(/fetch|network/i.test(error.message || '') ? 'No internet connection. Nothing was saved — try again.' : error.message);
@@ -567,7 +658,7 @@ function AddReservation({ fragrances, onClose, onCreated }) {
       footer={
         <div className="flex items-center gap-3">
           <p className="min-w-0 flex-1 text-small text-fg-muted tabular-nums">
-            {missing || `${f?.name} · ${size} ml · ${rupees(priceFor(size))}`}
+            {missing || `${chosen.length} bottle${chosen.length === 1 ? '' : 's'} · ${rupees(total)}`}
           </p>
           <Button tone="primary" disabled={!ready} onClick={create}>{busy ? 'Saving…' : 'Create reservation'}</Button>
         </div>
@@ -590,24 +681,35 @@ function AddReservation({ fragrances, onClose, onCreated }) {
           </div>
         )}
 
-        <Field label="Fragrance">
-          {(p) => (
-            <Select {...p} value={fragranceId} onChange={(e) => setFragranceId(e.target.value)}>
-              <option value="">Choose a fragrance</option>
-              {fragrances.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-            </Select>
-          )}
-        </Field>
-
-        <Field label="Size">
-          {() => (
-            <div className="grid grid-cols-2 gap-2">
-              {SIZES.map((s) => (
-                <Choice key={s} selected={size === s} onClick={() => setSize(s)} description={rupees(priceFor(s))}>{s} ml</Choice>
-              ))}
+        <section className="space-y-3">
+          <p className="text-body-sm font-medium">Perfumes</p>
+          {lines.map((l, i) => (
+            <div key={l.key} className="space-y-2 rounded-control border border-border p-3">
+              <div className="flex items-center gap-2">
+                <Select
+                  aria-label={`Fragrance ${i + 1}`} value={l.fragranceId} className="min-w-0 flex-1"
+                  onChange={(e) => update(l.key, { fragranceId: e.target.value })}
+                >
+                  <option value="">Choose a fragrance</option>
+                  {fragrances.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </Select>
+                {lines.length > 1 && (
+                  <IconButton icon={IconClose} label={`Remove perfume ${i + 1}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} />
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <Segmented
+                  label={`Size of perfume ${i + 1}`} value={l.size} onChange={(s) => update(l.key, { size: s })}
+                  options={SIZES.map((s) => [s, `${s} ml`])}
+                />
+                <span className="text-body-sm font-semibold tabular-nums">{rupees(priceFor(l.fragranceId, l.size))}</span>
+              </div>
             </div>
-          )}
-        </Field>
+          ))}
+          <Button tone="secondary" block icon={IconPlus} onClick={() => setLines((ls) => [...ls, newLine()])}>
+            Add another perfume
+          </Button>
+        </section>
 
         <Field label="Note" optional>
           {(p) => <TextInput {...p} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Coming in on Friday" />}
