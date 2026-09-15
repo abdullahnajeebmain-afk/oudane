@@ -207,13 +207,16 @@ function Thread({ conv, onBack, onChanged }) {
 
   return (
     <>
-      <header className="flex min-h-14 items-center gap-2 desk:min-h-[72px] desk:border-b desk:border-border desk:bg-card desk:px-5">
+      {/* Pinned on a phone: back, who this is and Mark handled stay in reach
+          however far staff scroll, the same way the reply box stays at the
+          bottom. On desktop the pane scrolls under it anyway. */}
+      <header className="sticky top-0 z-10 -mx-4 -mt-5 flex min-h-14 items-center gap-2 border-b border-border bg-bg px-4 py-2 desk:static desk:mx-0 desk:mt-0 desk:min-h-[72px] desk:bg-card desk:px-5 desk:py-0">
         <IconButton icon={IconBack} label="Back to inbox" onClick={onBack} className="-ml-3 desk:hidden" />
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-title font-semibold">{who(conv)}</h1>
           <p className="truncate text-small tabular-nums text-fg-muted">
-            {conv.customer_name ? `${phoneText(conv.phone)} · ` : ''}
-            {conv.window_open ? 'Reply window open' : 'Reply window closed'}
+            {conv.customer_name ? phoneText(conv.phone) : 'Not a customer yet'}
+            {!conv.window_open && ' · Window closed'}
           </p>
         </div>
         {conv.needs_attention && (
