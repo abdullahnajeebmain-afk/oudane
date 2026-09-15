@@ -1,4 +1,5 @@
--- Demo seed: four WhatsApp chats for the inbox. Data only — no schema.
+-- Demo seed: five WhatsApp chats for the inbox. Data only — no schema.
+-- Needs migration 018 (wa_messages.sent_by).
 --
 -- Times are relative to now(), because the 24-hour reply window is the point of
 -- two of them. Re-run it (removal block first) on the morning of a demo, or the
@@ -13,6 +14,8 @@
 --   (98234 56710)     Not a customer yet; left at "Reserve it?". Window open.
 --   Rahul Patil       priced Woody Amber three days ago. Window closed, so the
 --                     reply box is off.
+--   Imran Khan        asked for staff about engraving; Abdullah replied 40 min
+--                     ago and Imran hasn't answered — "Replied", not waiting.
 --
 -- Bodies match what lib/waBot.js logs: the bot's text, and for a tap the
 -- title of the row or button the customer chose.
@@ -20,7 +23,7 @@
 -- Remove it again:
 --   delete from reservations where phone = '9845012304' and source = 'whatsapp';
 --   delete from wa_messages where wa_message_id like 'wamid.DEMOCHAT%';
---   delete from wa_conversations where phone in ('9845012302','9845012304','9823456710','9845012303');
+--   delete from wa_conversations where phone in ('9845012302','9845012304','9823456710','9845012303','9845012305');
 
 do $$
 declare
@@ -64,7 +67,12 @@ begin
       ('9845012303', 4323, 'in',  '50ml'),
       ('9845012303', 4323, 'out', 'Woody Amber 50ml — ₹650. Available now.'),
       ('9845012303', 4320, 'in',  'Ok I will come on the weekend'),
-      ('9845012303', 4320, 'out', 'Woody Amber 50ml — ₹650. Available now.')
+      ('9845012303', 4320, 'out', 'Woody Amber 50ml — ₹650. Available now.'),
+
+      ('9845012305', 95, 'in',  'Hi, can I speak to someone about engraving a bottle?'),
+      ('9845012305', 95, 'out', 'No problem — one of our staff will reply here shortly.'),
+      ('9845012305', 52, 'in',  'It is for my wife, just her initials'),
+      ('9845012305', 40, 'staff', 'Yes we can do initials on the 100ml bottle, it takes one day. Shall I note it down for you?')
     ) as t(phone, mins, dir, body)
   loop
     n := n + 1;
@@ -75,8 +83,14 @@ begin
     end if;
     -- A second apart within the same minute, so replies sort after questions.
     insert into wa_messages (conversation_id, direction, body, wa_message_id, created_at)
-    values (conv, m.dir, m.body, 'wamid.DEMOCHAT' || n,
-            now() - make_interval(mins => m.mins) + make_interval(secs => case when m.dir = 'out' then 2 else 0 end));
+    values (conv, case when m.dir = 'staff' then 'out' else m.dir end, m.body, 'wamid.DEMOCHAT' || n,
+            now() - make_interval(mins => m.mins) + make_interval(secs => case when m.dir = 'in' then 0 else 2 end));
+    -- A staff reply carries its sender, as /api/whatsapp/send records it.
+    if m.dir = 'staff' then
+      update wa_messages set sent_by = (select id from staff where is_owner limit 1),
+                             sent_by_name = (select name from staff where is_owner limit 1)
+       where wa_message_id = 'wamid.DEMOCHAT' || n;
+    end if;
     conv := null;
   end loop;
 
@@ -84,11 +98,11 @@ begin
   update wa_conversations c set
     last_inbound_at  = (select max(created_at) from wa_messages where conversation_id = c.id and direction = 'in'),
     last_outbound_at = (select max(created_at) from wa_messages where conversation_id = c.id and direction = 'out'),
-    needs_attention  = c.phone = '9845012302',
+    needs_attention  = c.phone in ('9845012302', '9845012305'),
     state            = case c.phone when '9823456710' then 'awaiting_confirm'
                                     when '9845012303' then 'awaiting_confirm'
                                     else 'idle' end
-  where c.phone in ('9845012302','9845012304','9823456710','9845012303');
+  where c.phone in ('9845012302','9845012304','9823456710','9845012303','9845012305');
 
   -- Sana's reservation, exactly as createReservation writes it.
   insert into reservations (customer_id, phone, fragrance_id, size_ml, status, source, created_at, updated_at)

@@ -22,7 +22,7 @@
 
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, cleanPhone, isValidPhone, DEFAULT_PRICES, SIZES } from '../../lib/supabase';
 import {
   Badge, Banner, Button, Card, Choice, EmptyState, Field, IconButton, List, ListRow, PageHeader,
@@ -163,6 +163,18 @@ export default function ReservationsPage() {
   }, [rows, priceOf]);
 
   const openCount = groups.filter((g) => g.open).length;
+
+  // /reservations?open=<group_key> (from the inbox) opens that reservation once
+  // it has loaded, then drops the query so a refresh doesn't reopen it.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (deepLinked.current || loading) return;
+    deepLinked.current = true;
+    const key = new URLSearchParams(window.location.search).get('open');
+    if (!key) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    if (groups.some((g) => g.key === key)) { setMode(null); setOpenKey(key); }
+  }, [loading, groups]);
 
   // Open: requests waiting on the shop first, then confirmed, newest first within.
   const shown = useMemo(() => {

@@ -80,7 +80,7 @@ export async function POST(request) {
     // failed just because the thread copy did not save.
     if (log) {
       try {
-        await recordOutbound(toWaNumber(to).slice(-10), logBody, result);
+        await recordOutbound(toWaNumber(to).slice(-10), logBody, result, { id: staff.id, name: staff.name });
       } catch (e) {
         console.error('[whatsapp] send succeeded but logging failed:', e?.message || e);
       }

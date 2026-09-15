@@ -233,6 +233,22 @@ Reads `v_wa_inbox`. Conversations with `needs_attention` first.
 Sending a reply posts a text message and inserts a `wa_messages` row with
 `direction = 'out'`.
 
+**Built 15 Sept 2026** (`app/inbox/page.js`, migrations 017–018), with these
+additions:
+
+- While `needs_attention` is set the bot does not reply. It takes the chat back
+  on "Mark handled", or by itself once the last staff reply is over 24 hours
+  old — a forgotten button must not silence a customer for good.
+- Outgoing rows record `sent_by` / `sent_by_name` (staff via the send route,
+  "Broadcast" via the broadcast route, null = bot), shown on each bubble.
+- `v_wa_inbox.awaiting_staff`: flagged and the customer spoke after the last
+  staff reply. Drives sort order and the tab badge; flagged-but-replied chats
+  read "Replied". The list previews `last_customer_message`.
+- Outside the window: a Call button, and the `reservation_followup` template
+  (with a confirm) when the number has an open reservation.
+- Quick-reply chips fill the box, never send; their text is a placeholder until
+  the shop's real timings and address arrive.
+
 ## 9b. Message templates to submit early
 
 Templates need Meta approval before they can be sent. Approval takes minutes to

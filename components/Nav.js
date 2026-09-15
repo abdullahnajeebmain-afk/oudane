@@ -82,7 +82,8 @@ export default function Nav() {
     let cancelled = false;
     const refresh = async () => {
       const [inbox, res, flags] = await Promise.all([
-        supabase.from('wa_conversations').select('id', { count: 'exact', head: true }).eq('needs_attention', true),
+        // Waiting means the customer spoke after staff last replied (migration 018).
+        supabase.from('v_wa_inbox').select('id', { count: 'exact', head: true }).eq('awaiting_staff', true),
         // Rows are bottles; a reservation of three is one customer to serve.
         supabase.from('reservations').select('id,group_id').in('status', ['requested', 'confirmed']),
         who?.is_owner
@@ -94,7 +95,10 @@ export default function Nav() {
     };
     refresh();
     const t = setInterval(refresh, 30000);
-    return () => { cancelled = true; clearInterval(t); };
+    // Screens that change a count (a reply, Mark handled) ask for a refresh
+    // rather than leaving the badge wrong for up to 30 seconds.
+    window.addEventListener('oudane:counts', refresh);
+    return () => { cancelled = true; clearInterval(t); window.removeEventListener('oudane:counts', refresh); };
   }, [path, who?.is_owner]);
 
   // Until the staff row loads, show the staff set rather than flashing a tab

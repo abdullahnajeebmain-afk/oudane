@@ -67,6 +67,9 @@ export const IconInbox = (p) => (
 export const IconSend = (p) => (
   <Svg {...p}><path d="M4 12l16-8-6 16-2.5-6.5L4 12z" /><path d="M11.5 13.5L20 4" /></Svg>
 );
+export const IconPhone = (p) => (
+  <Svg {...p}><path d="M5 4h3.5l1.5 4.5-2 1.25a11 11 0 006.25 6.25l1.25-2 4.5 1.5V19a1 1 0 01-1 1A16 16 0 014 5a1 1 0 011-1z" /></Svg>
+);
 export const IconMore = (p) => (
   <Svg {...p}><circle cx="6" cy="12" r="1.25" /><circle cx="12" cy="12" r="1.25" /><circle cx="18" cy="12" r="1.25" /></Svg>
 );

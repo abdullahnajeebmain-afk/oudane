@@ -147,7 +147,7 @@ export async function POST(request) {
       try {
         const logBody = `[broadcast: ${b.template_name}]`
           + (params.length ? ' ' + params.map((p) => p.text).join(' · ') : '');
-        await recordOutbound(toWaNumber(r.phone).slice(-10), logBody, result);
+        await recordOutbound(toWaNumber(r.phone).slice(-10), logBody, result, { name: 'Broadcast' });
       } catch (e) {
         console.error('[broadcast] sent but not logged:', e?.message || e);
       }
