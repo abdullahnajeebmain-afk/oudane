@@ -38,8 +38,10 @@ const shortDate = (d) =>
   new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 const phoneText = (p) => (p && p.length === 10 ? `${p.slice(0, 5)} ${p.slice(5)}` : p || '');
 
-// Three, not six: six crowded the picker on a phone.
+// Three top sellers, then up to six more; anything past nine is found by
+// search. Six in one grid crowded the picker on a phone.
 const TOP_SELLERS = 3;
+const MORE_FRAGRANCES = 6;
 
 // v2: cart lines carry listPrice + manual instead of a single price (offers).
 const DRAFT_KEY = 'oudane.billDraft.v2';
@@ -59,7 +61,7 @@ function saveErrorText(e) {
 
 export default function BillScreen() {
   const [fragrances, setFragrances] = useState([]);
-  const [topIds, setTopIds] = useState([]);
+  const [rankIds, setRankIds] = useState([]);   // best sellers first
 
   // customer
   const [phone, setPhone] = useState('');
@@ -134,9 +136,9 @@ export default function BillScreen() {
 
       const counts = {};
       (recent || []).forEach((r) => { counts[r.fragrance_id] = (counts[r.fragrance_id] || 0) + 1; });
-      const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a]).slice(0, TOP_SELLERS);
-      // Cold start: no sales yet, so fall back to the first three alphabetically.
-      setTopIds(ranked.length ? ranked : (frs || []).slice(0, TOP_SELLERS).map((f) => f.id));
+      const ranked = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+      // Anything unsold follows alphabetically, which is also the cold start.
+      setRankIds([...ranked, ...(frs || []).map((f) => f.id).filter((id) => !counts[id])]);
     })();
   }, []);
 
@@ -438,10 +440,13 @@ export default function BillScreen() {
     const q = query.trim().toLowerCase();
     return q ? fragrances.filter((f) => f.name.toLowerCase().includes(q)) : [];
   }, [query, fragrances]);
-  const topList = useMemo(
-    () => fragrances.filter((f) => topIds.includes(f.id)), [fragrances, topIds]);
-  const restList = useMemo(
-    () => fragrances.filter((f) => !topIds.includes(f.id)), [fragrances, topIds]);
+  // Ranked ids can include a fragrance deactivated since it sold, so map
+  // through the active list rather than slicing ids.
+  const ordered = useMemo(
+    () => rankIds.map((id) => fragrances.find((f) => f.id === id)).filter(Boolean), [fragrances, rankIds]);
+  const topList = ordered.slice(0, TOP_SELLERS);
+  const moreList = ordered.slice(TOP_SELLERS, TOP_SELLERS + MORE_FRAGRANCES);
+  const unshown = Math.max(0, fragrances.length - TOP_SELLERS - MORE_FRAGRANCES);
 
   const phoneDone = phoneReady && !editingPhone;
 
@@ -624,6 +629,14 @@ export default function BillScreen() {
     </div>
   );
 
+  const moreSection = (desk) => moreList.length > 0 && (
+    <div className="mt-5">
+      <SectionHeader title="All fragrances" />
+      {fragGrid(moreList, desk, !desk)}
+      {unshown > 0 && <p className="mt-2 text-small text-fg-muted">Search to find the other {unshown}.</p>}
+    </div>
+  );
+
   const offerName = (id) => offers.find((o) => o.id === id)?.name;
 
   const stepBtn = 'flex h-12 w-12 items-center justify-center text-title text-fg-secondary transition-colors hover:bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand desk:h-10 desk:w-10';
@@ -751,6 +764,7 @@ export default function BillScreen() {
           {searching && matches.length === 0 && (
             <p className="py-2 text-body-sm text-fg-muted">No fragrance matches “{query.trim()}”.</p>
           )}
+          {!searching && moreSection(false)}
         </section>
 
         {offerPicker}
@@ -798,13 +812,8 @@ export default function BillScreen() {
           ) : (
             <>
               <SectionHeader title="Top sellers" />
-              <div className="mb-6">{fragGrid(topList, true)}</div>
-              {restList.length > 0 && (
-                <>
-                  <SectionHeader title="All fragrances" count={restList.length} />
-                  {fragGrid(restList, true)}
-                </>
-              )}
+              {fragGrid(topList, true)}
+              {moreSection(true)}
             </>
           )}
         </div>
