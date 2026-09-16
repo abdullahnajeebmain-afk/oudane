@@ -20,7 +20,7 @@ import { Banner, Button, Card, Field, TextInput } from './ui';
 
 // Supabase's wording is for developers; staff at a counter need the next step.
 const plain = (msg = '') =>
-  /invalid login credentials/i.test(msg) ? 'That email and password don’t match. Check both and try again.'
+  /invalid login credentials/i.test(msg) ? 'That username and password don’t match. Check both and try again.'
     : /fetch|network/i.test(msg) ? 'No internet connection. Try again when you are back online.'
     : msg;
 
@@ -28,7 +28,6 @@ export default function AuthGate({ children }) {
   const [session, setSession] = useState(null);
   const [checking, setChecking] = useState(true);
   const [mode, setMode] = useState('signin'); // signin | forgot | recover
-  const [email, setEmail] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
@@ -83,12 +82,20 @@ export default function AuthGate({ children }) {
   async function sendReset(e) {
     e.preventDefault();
     setBusy(true); setError(''); setNotice('');
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: window.location.origin,
-    });
-    if (error) setError(error.message);
-    // Same message whether or not the address has an account.
-    else setNotice('If that email has an account, a reset link is on its way. Open it on this device.');
+    // By username (app/api/forgot/route.js): only the owner is emailed a link,
+    // so a staff member can't reset — or be confused into resetting — the owner's.
+    try {
+      const res = await fetch('/api/forgot', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) setError(body.error || 'Something went wrong. Try again.');
+      else if (body.staff) setNotice('staff');
+      else setNotice('If that username is the owner’s, a reset link is on its way to the owner’s email. Open it on this device.');
+    } catch {
+      setError('No internet connection. Try again when you are back online.');
+    }
     setBusy(false);
   }
 
@@ -119,7 +126,7 @@ export default function AuthGate({ children }) {
 
   if (mode === 'recover') {
     return (
-      <Shell title="Set a new password" sub={session.user.email}>
+      <Shell title="Set a new password" sub={`For ${session.user.email}`}>
         <form onSubmit={saveNewPassword} className="space-y-4">
           <Field label="New password" help="At least 8 characters.">
             {(p) => (
@@ -138,18 +145,23 @@ export default function AuthGate({ children }) {
 
   if (mode === 'forgot') {
     return (
-      <Shell title="Reset password" sub="We’ll email you a link to set a new one.">
+      <Shell title="Reset password" sub="Type your username.">
         <form onSubmit={sendReset} className="space-y-4">
-          <Field label="Email" help="Staff: ask the owner to set a new password for you.">
+          <Field label="Username">
             {(p) => (
-              <TextInput {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)}
-                autoComplete="username" required autoFocus />
+              <TextInput {...p} value={username} onChange={(e) => { setUsername(e.target.value); setNotice(''); }}
+                autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} required autoFocus />
             )}
           </Field>
           {errorBanner}
-          {notice && <Banner tone="success" title="Check your email">{notice}</Banner>}
+          {notice === 'staff' && (
+            <Banner tone="info" title="Ask the owner">
+              Staff passwords are set by the owner, in Account → Staff → Set password.
+            </Banner>
+          )}
+          {notice && notice !== 'staff' && <Banner tone="success" title="Check the owner’s email">{notice}</Banner>}
           <Button tone="primary" size="lg" block type="submit" disabled={busy}>
-            {busy ? 'Sending…' : 'Email me a link'}
+            {busy ? 'Sending…' : 'Send reset link'}
           </Button>
           <Button tone="quiet" block onClick={() => go('signin')}>Back to sign in</Button>
         </form>
