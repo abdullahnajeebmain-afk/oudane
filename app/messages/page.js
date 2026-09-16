@@ -199,8 +199,14 @@ function History({ rows, onOpen, onNew }) {
             key={b.id}
             onClick={() => onOpen(b.id)}
             title={b.title || templateByName(b.template_name)?.label || 'Broadcast'}
-            subtitle={`${shortDate(b.created_at)} · ${b.sent} of ${b.total} sent${b.revenue ? ` · ${rupees(b.revenue.revenue)} in sales` : ''}`}
-            trailing={<StatusBadge status={b.status} />}
+            subtitle={`${shortDate(b.created_at)} · ${b.sent} of ${b.total} sent`}
+            // The money sits with the badge, where a long subtitle can't truncate it.
+            trailing={
+              <span className="flex flex-col items-end gap-1">
+                {b.revenue?.revenue ? <span className="text-body-sm font-semibold tabular-nums">{rupees(b.revenue.revenue)}</span> : null}
+                <StatusBadge status={b.status} />
+              </span>
+            }
           />
         ))}
       </List>
@@ -346,14 +352,14 @@ function NewBroadcast({ audience, onCreated, onCancel }) {
             ].filter(Boolean).join(' ') || undefined}
           >
             {() => (
-              <Segmented label="Send to" className="w-full" value={who} onChange={setWho}
+              <Segmented label="Send to" tone="neutral" className="w-full" value={who} onChange={setWho}
                 options={AUDIENCES.filter((a) => !(template.requiresPurchase && a.key === 'never')).map((a) => [a.key, a.label])} />
             )}
           </Field>
 
           <Field label="Skip people messaged in the last" help="Stops the same customer getting two broadcasts close together.">
             {() => (
-              <Segmented label="Skip people messaged in the last" className="w-full" value={quiet} onChange={setQuiet}
+              <Segmented label="Skip people messaged in the last" tone="neutral" className="w-full" value={quiet} onChange={setQuiet}
                 options={QUIET.map((q) => [q.days, q.label])} />
             )}
           </Field>

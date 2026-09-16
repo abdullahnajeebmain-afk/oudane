@@ -380,8 +380,9 @@ export default function SalesPage() {
 
   const rangeCards = isOwner && status === 'ready' && !onlyFlagged && !modeFilter && rows.length > 0 ? (
     <div className="grid grid-cols-2 gap-3 desk:grid-cols-4">
-      {/* First, and the only brand-tinted card: money the broadcasts brought back. */}
-      <Card className="border-brand/40! bg-brand-subtle!">
+      {/* First, and the only brand-tinted card: money the broadcasts brought back.
+          Tinted only when there is some — yellow on ₹0 points at nothing. */}
+      <Card className={broadcastTotal.revenue > 0 ? 'border-brand/40! bg-brand-subtle!' : ''}>
         <Stat
           label="From broadcasts"
           value={rupees(broadcastTotal.revenue)}
@@ -548,11 +549,13 @@ export default function SalesPage() {
         {captureWarning}
 
         <section aria-label="Bills" className="space-y-3">
+          {rangePicker}
+          {/* Flagged sits beside search, not the range tabs: the owner's three
+              ranges need the full width or the labels run under the button. */}
           <div className="flex gap-2">
-            <div className="min-w-0 flex-1">{rangePicker}</div>
+            <div className="min-w-0 flex-1">{searchBox}</div>
             {flaggedToggle}
           </div>
-          {searchBox}
           {rangeCards}
           {listHeader}
           {phoneRows}
