@@ -146,7 +146,8 @@ export default function OffersPage() {
       <ListRow
         key={o.id}
         title={o.name}
-        subtitle={`${describe} · ${when}`}
+        // Two lines: what the offer is, then when. One line cut off the end date.
+        subtitle={<>{describe}<br />{when}</>}
         trailing={
           state === 'running' ? <Badge tone="success">Running</Badge>
             : state === 'upcoming' ? <Badge tone="info">Scheduled</Badge>
