@@ -698,11 +698,25 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
 
   const fix = FIX_OF[reason] || null;
   const fixing = fix && target.length === 1 ? target[0] : null;
+  const fixingOrTarget = target.length === 1 ? target[0] : null;
   const listPriceOf = (fragranceId, size) => {
     const f = fragrances.find((x) => x.id === fragranceId);
+    if (!f && fixingOrTarget?.fragrance_id === fragranceId && fixingOrTarget?.size_ml === size && fixingOrTarget.list_price != null) {
+      return Number(fixingOrTarget.list_price);   // before the catalogue has loaded
+    }
     return Number(f?.[size === 50 ? 'price_50' : 'price_100'] ?? DEFAULT_PRICES[size]);
   };
+  // The bill's offer carries over: a bottle sold at 15% off is corrected at 15%
+  // off, a free bottle stays free. The owner can still type another price.
+  const offerPriceOf = (fragranceId, size) => {
+    const list = listPriceOf(fragranceId, size);
+    const it = fixingOrTarget;
+    if (!it?.offer_id || !(Number(it.list_price) > 0)) return list;
+    return Math.round(list * Number(it.price) / Number(it.list_price));
+  };
   const newPrice = Number(fixPrice) || 0;
+  // A free bottle under buy-one-get-one is a real price of ₹0.
+  const priceMissing = fixPrice === '' || (newPrice <= 0 && !fixing?.offer_id);
   const difference = fixing ? newPrice - Number(fixing.price) : 0;
   const unchanged = fixing && fixFragrance === fixing.fragrance_id && fixSize === fixing.size_ml && difference === 0;
 
@@ -712,21 +726,21 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
     const it = target[0];
     setFixFragrance(it.fragrance_id);
     setFixSize(it.size_ml);
-    setFixPrice(k === 'wrong_price' ? '' : String(listPriceOf(it.fragrance_id, it.size_ml)));
+    setFixPrice(k === 'wrong_price' ? '' : String(offerPriceOf(it.fragrance_id, it.size_ml)));
     if (!fragrances.length) {
       supabase.from('fragrances').select('id,name,price_50,price_100').eq('active', true).order('name')
         .then(({ data }) => setFragrances(data || []));
     }
   }
 
-  // A new size or fragrance starts at its catalogue price; the owner can change it.
+  // A new size or fragrance starts at its price under the bill's offer; the owner can change it.
   function changeFix(fragranceId, size) {
     setFixFragrance(fragranceId); setFixSize(size);
-    setFixPrice(String(listPriceOf(fragranceId, size)));
+    setFixPrice(String(offerPriceOf(fragranceId, size)));
   }
 
   async function correct() {
-    if (!fixing || newPrice <= 0) return;
+    if (!fixing || priceMissing) return;
     setBusy(true); setErr('');
     const { data: sess } = await supabase.auth.getSession();
     const userId = sess?.session?.user?.id ?? null;
@@ -745,11 +759,12 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
       {
         customer_id: it.customer_id, fragrance_id: fixFragrance, size_ml: fixSize, price: newPrice,
         bill_id: it.bill_id, bill_number: it.bill_number, payment_mode: it.payment_mode,
-        // Below the catalogue price is the owner's own call, recorded as such.
-        list_price: listPrice, price_reason: newPrice < listPrice ? 'owner_approved' : null,
+        // Below the list price is the bill's offer when it had one, else the owner's call.
+        list_price: listPrice,
+        price_reason: newPrice < listPrice && !it.offer_id ? 'owner_approved' : null,
         // A two-row insert sends every column for both rows, so a column only the
         // reversal names would arrive here as null rather than its default.
-        offer_id: null, reverses_sale_id: null, reversal_reason: null, returns_oil: false,
+        offer_id: newPrice < listPrice ? it.offer_id ?? null : null, reverses_sale_id: null, reversal_reason: null, returns_oil: false,
         created_by: userId,
       },
     ]);
@@ -1050,7 +1065,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
           {fixing ? (
             <div className="rounded-control bg-subtle p-3 text-body-sm">
               <p className="font-medium tabular-nums">
-                {unchanged ? 'Choose what it should have been.' : newPrice <= 0 ? 'Type the price the customer should have paid.'
+                {unchanged ? 'Choose what it should have been.' : priceMissing ? 'Type the price the customer should have paid.'
                   : difference < 0 ? `Give back ${rupees(-difference)} ${payText}`
                     : difference > 0 ? `Collect ${rupees(difference)} ${payText}`
                       : 'No money changes hands'}
@@ -1084,7 +1099,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
 
           <div className="space-y-2">
             {fix ? (
-              <Button tone="primary" size="lg" block onClick={correct} disabled={busy || !fixing || newPrice <= 0 || unchanged}>
+              <Button tone="primary" size="lg" block onClick={correct} disabled={busy || !fixing || priceMissing || unchanged}>
                 {busy ? 'Correcting…' : fixing ? `Correct · ${rupees(fixing.price)} → ${rupees(newPrice)}` : 'Correct'}
               </Button>
             ) : (
