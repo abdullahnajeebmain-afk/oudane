@@ -13,7 +13,8 @@
 // GEMINI_API_KEY for the AI path — without it the rule-based fallback runs).
 //
 // It writes real rows for test numbers 90000000xx — conversations, messages,
-// and any reservation a case makes — and deletes them afterwards unless --keep.
+// and any reservation and customer a case makes — and deletes them afterwards
+// unless --keep.
 // Cases wait a few seconds between messages to stay inside Gemini's per-minute
 // quota; a free-tier key still runs out quickly.
 
@@ -70,6 +71,8 @@ async function cleanup(phone) {
     conv && db.from('wa_messages').delete().eq('conversation_id', conv.id),
     conv && db.from('wa_conversations').delete().eq('id', conv.id),
     db.from('reservations').delete().eq('phone', phone),
+    // The bot creates a customer record when a reservation is made.
+    db.from('customers').delete().eq('phone', phone),
   ].filter(Boolean);
   for (const q of steps) {
     const { error } = await q;

@@ -3,9 +3,10 @@
 // WhatsApp inbox (WHATSAPP_SPEC.md §9). The bot answers what it can; anything it
 // can't — a request for a person, a photo, a fragrance it can't find — sets
 // needs_attention and lands here first. While flagged the bot stays silent
-// (lib/waBot.js). It takes the chat back when staff press "Mark handled", or on
-// its own once staff's last reply is over 24 hours old, so a forgotten button
-// never silences a customer for good.
+// (lib/waBot.js). It takes the chat back when staff press "Hand back to bot" —
+// offered in the header and again beside the reply box the moment a reply is
+// sent — or on its own once staff's last reply is over 24 hours old, so a
+// forgotten button never silences a customer for good.
 //
 // "Waiting" is stricter than flagged (migration 018): a chat waits on staff
 // only while the customer has the last word. After a staff reply it reads
@@ -168,6 +169,10 @@ function Thread({ conv, onBack, onChanged }) {
   const [err, setErr] = useState('');
   const [note, setNote] = useState('');
   const [confirmFollowup, setConfirmFollowup] = useState(false);
+  // Set after a staff reply so the hand-back offer appears where the reply was
+  // typed. Staff who replied and walked away used to leave the bot muted until
+  // the 24-hour release, with the customer talking to nobody.
+  const [justReplied, setJustReplied] = useState(false);
   const endRef = useRef(null);
   const boxRef = useRef(null);
 
@@ -225,6 +230,7 @@ function Thread({ conv, onBack, onChanged }) {
     try {
       await post({ text });
       setDraft('');
+      setJustReplied(true);
       await load();
       onChanged();
     } catch (e) {
@@ -295,7 +301,7 @@ function Thread({ conv, onBack, onChanged }) {
         </a>
         {conv.needs_attention && (
           <Button size="sm" tone="secondary" onClick={markHandled} disabled={busy === 'handled'}>
-            {busy === 'handled' ? 'Saving…' : 'Mark handled'}
+            {busy === 'handled' ? 'Saving…' : 'Hand back to bot'}
           </Button>
         )}
       </header>
@@ -306,7 +312,7 @@ function Thread({ conv, onBack, onChanged }) {
           <p className="rounded-control bg-warning-bg px-3 py-2 text-small text-warning-fg">
             {conv.awaiting_staff
               ? 'Bot paused — this customer is waiting for a person.'
-              : 'Bot paused. It takes over again 24 hours after the last staff reply, or when you mark this handled.'}
+              : 'Bot paused. It answers again when you hand the chat back, or 24 hours after your last reply.'}
           </p>
         )}
 
@@ -360,6 +366,15 @@ function Thread({ conv, onBack, onChanged }) {
       <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom))] -mx-4 space-y-2 border-t border-border bg-card px-4 py-3 desk:static desk:mx-0 desk:px-6 desk:py-4">
         {err && <Banner tone="critical" title="Not sent">{err}</Banner>}
         {note && <Banner tone="success" title={note} />}
+
+        {justReplied && conv.needs_attention && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-control bg-subtle px-3 py-2">
+            <p className="min-w-0 text-small text-fg-secondary">Sent. The bot stays quiet until you hand the chat back.</p>
+            <Button size="sm" onClick={markHandled} disabled={busy === 'handled'}>
+              {busy === 'handled' ? 'Saving…' : 'Hand back to bot'}
+            </Button>
+          </div>
+        )}
 
         {conv.window_open ? (
           <>

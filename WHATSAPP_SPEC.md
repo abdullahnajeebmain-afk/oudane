@@ -229,7 +229,8 @@ Reads `v_wa_inbox`. Conversations with `needs_attention` first.
 - Thread: all `wa_messages` for that conversation, in and out styled differently
 - Reply box — **disabled when `window_open` is false**, with a line explaining
   that the 24-hour window has closed and only a template can be sent
-- "Mark handled" clears `needs_attention`
+- "Hand back to bot" clears `needs_attention` (offered in the header, and beside
+  the reply box straight after a staff reply)
 
 Sending a reply posts a text message and inserts a `wa_messages` row with
 `direction = 'out'`.
@@ -238,8 +239,11 @@ Sending a reply posts a text message and inserts a `wa_messages` row with
 additions:
 
 - While `needs_attention` is set the bot does not reply. It takes the chat back
-  on "Mark handled", or by itself once the last staff reply is over 24 hours
+  on "Hand back to bot", or by itself once the last staff reply is over 24 hours
   old — a forgotten button must not silence a customer for good.
+- A reservation creates the customer record if the number is not one yet
+  (`consent` false: messaging the shop is not agreeing to marketing), and links
+  the conversation to it.
 - Outgoing rows record `sent_by` / `sent_by_name` (staff via the send route,
   "Broadcast" via the broadcast route, null = bot), shown on each bubble.
 - `v_wa_inbox.awaiting_staff`: flagged and the customer spoke after the last
