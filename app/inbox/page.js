@@ -30,7 +30,7 @@ import { supabase } from '../../lib/supabase';
 import {
   Badge, Banner, Button, EmptyState, IconButton, PageHeader, TextArea,
 } from '../../components/ui';
-import { IconBack, IconPhone, IconSend } from '../../components/icons';
+import { IconBack, IconClose, IconPhone, IconSend } from '../../components/icons';
 
 // ponytail: polling, one list query and one thread query every 15s while the
 // page is open. Switch to Supabase realtime if the shop's volume makes 15s feel
@@ -173,8 +173,29 @@ function Thread({ conv, onBack, onChanged }) {
   // typed. Staff who replied and walked away used to leave the bot muted until
   // the 24-hour release, with the customer talking to nobody.
   const [justReplied, setJustReplied] = useState(false);
+  // Dismissing the reservation notice is the "seen it" signal, remembered for
+  // this tab only — the next shift opening the chat sees the reservation again.
+  const seenKey = `oudane.resvSeen.${conv.id}`;
+  const [resvSeen, setResvSeen] = useState(false);
+  useEffect(() => {
+    try { setResvSeen(sessionStorage.getItem(seenKey) === '1'); } catch { setResvSeen(false); }
+  }, [seenKey]);
+  const dismissResv = () => {
+    setResvSeen(true);
+    try { sessionStorage.setItem(seenKey, '1'); } catch {}
+  };
   const endRef = useRef(null);
   const boxRef = useRef(null);
+  // The notice sticks directly under the header, so it has to know how tall the
+  // header actually is — a name that wraps makes it taller.
+  const headRef = useRef(null);
+  const [headH, setHeadH] = useState(60);
+  useEffect(() => {
+    const measure = () => setHeadH(Math.round(headRef.current?.getBoundingClientRect().height || 60));
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [conv.id]);
 
   const load = useCallback(async () => {
     const [mRes, rRes] = await Promise.all([
@@ -284,7 +305,7 @@ function Thread({ conv, onBack, onChanged }) {
       {/* Pinned on a phone: back, who this is, call and Mark handled stay in
           reach however far staff scroll, the same way the reply box stays at
           the bottom. On desktop the pane scrolls under it anyway. */}
-      <header className="sticky top-0 z-10 -mx-4 -mt-5 flex min-h-14 items-center gap-1 border-b border-border bg-bg px-4 py-2 desk:static desk:mx-0 desk:mt-0 desk:min-h-[72px] desk:bg-card desk:px-5 desk:py-0">
+      <header ref={headRef} className="sticky top-0 z-10 -mx-4 -mt-5 flex min-h-14 items-center gap-1 border-b border-border bg-bg px-4 py-2 desk:static desk:mx-0 desk:mt-0 desk:min-h-[72px] desk:bg-card desk:px-5 desk:py-0">
         <IconButton icon={IconBack} label="Back to inbox" onClick={onBack} className="-ml-3 desk:hidden" />
         <div className="min-w-0 flex-1">
           <h1 className="truncate font-display text-title font-semibold">{who(conv)}</h1>
@@ -301,59 +322,79 @@ function Thread({ conv, onBack, onChanged }) {
         </a>
         {conv.needs_attention && (
           <Button size="sm" tone="secondary" onClick={markHandled} disabled={busy === 'handled'}>
-            {busy === 'handled' ? 'Saving…' : 'Hand back to bot'}
+            {busy === 'handled' ? 'Saving…' : <>Hand back<span className="hidden desk:inline">&nbsp;to bot</span></>}
           </Button>
         )}
       </header>
 
-      <div className="flex-1 space-y-2 py-4 desk:min-h-0 desk:overflow-y-auto desk:px-6">
-        {/* One line, not a banner: the header already carries the action. */}
-        {conv.needs_attention && (
-          <p className="rounded-control bg-warning-bg px-3 py-2 text-small text-warning-fg">
-            {conv.awaiting_staff
-              ? 'Bot paused — this customer is waiting for a person.'
-              : 'Bot paused. It answers again when you hand the chat back, or 24 hours after your last reply.'}
+      {/* Pinned under the contact header rather than floated at the top of the
+          thread: a reservation is why staff opened the chat, and it used to
+          scroll out of sight as soon as the conversation got long. It stays
+          until someone dismisses it — that is the "seen it" signal. */}
+      {groups.length > 0 && !resvSeen && (
+        <div
+          style={{ top: headH }}
+          className="sticky z-[9] -mx-4 flex flex-wrap items-center gap-2 border-b border-brand/30 bg-brand-subtle px-4 py-2 desk:static desk:mx-0 desk:px-6 desk:py-2.5"
+        >
+          <p className="min-w-0 flex-1 text-small text-fg">
+            <span className="font-semibold">Reserved:</span>{' '}
+            {resv.map((r) => `${r.fragrance_name} ${r.size_ml} ml`).join(', ')}
           </p>
-        )}
+          <span className="flex shrink-0 items-center gap-1">
+            <Button size="sm" tone="quiet" href={`/reservations?open=${groups[0]}`}>View</Button>
+            <Button size="sm" tone="secondary" href={billLink}>Bill it now</Button>
+            <IconButton size="sm" icon={IconClose} label="Dismiss reservation notice" onClick={dismissResv} />
+          </span>
+        </div>
+      )}
 
-        {groups.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-card px-3 py-2">
-            <p className="min-w-0 text-small">
-              <span className="font-semibold">Reserved:</span>{' '}
-              {resv.map((r) => `${r.fragrance_name} ${r.size_ml} ml`).join(', ')}
-            </p>
-            <span className="flex gap-1">
-              <Button size="sm" tone="quiet" href={`/reservations?open=${groups[0]}`}>View</Button>
-              <Button size="sm" tone="secondary" href={billLink}>Bill it now</Button>
-            </span>
-          </div>
+      <div className="-mx-4 flex-1 space-y-1 bg-subtle/45 px-4 py-4 desk:mx-0 desk:min-h-0 desk:overflow-y-auto desk:px-6">
+        {conv.needs_attention && (
+          <p className="mx-auto mb-2 w-fit rounded-full bg-warning-bg px-3 py-1 text-caption font-medium text-warning-fg">
+            {conv.awaiting_staff ? 'Bot paused — waiting for a person' : 'Bot paused — hand back when you’re done'}
+          </p>
         )}
 
         {messages.length === 0 && <p className="py-10 text-center text-body-sm text-fg-muted">No messages yet.</p>}
 
-        {messages.map((m) => {
+        {messages.map((m, i) => {
           const day = dayLabel(m.created_at);
           const showDay = day !== lastDay;
           lastDay = day;
           const out = m.direction === 'out';
+          const sender = out ? (m.sent_by_name || 'Bot') : null;
           const template = out && m.body?.startsWith('[template:');
+          // Messages from the same sender within five minutes read as one turn:
+          // the name once, tight spacing, and only the last keeps its tail.
+          const near = (a, b) => a && b && Math.abs(new Date(a.created_at) - new Date(b.created_at)) < 5 * 60000;
+          const same = (o) => o && o.direction === m.direction && (o.sent_by_name || 'Bot') === (m.sent_by_name || 'Bot');
+          const prev = messages[i - 1];
+          const next = messages[i + 1];
+          const grouped = !showDay && same(prev) && near(prev, m);
+          const last = !(same(next) && near(next, m) && dayLabel(next.created_at) === day);
+
           return (
             <div key={m.id}>
-              {showDay && <p className="py-2 text-center text-caption font-medium text-fg-muted">{day}</p>}
-              <div className={`flex ${out ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[80%] rounded-card border px-3 py-2 desk:max-w-[65%] ${
-                  out ? 'rounded-br-[4px] border-brand/30 bg-brand-subtle' : 'rounded-bl-[4px] border-border bg-card'
+              {showDay && (
+                <p className="mx-auto my-3 w-fit rounded-full bg-card px-3 py-1 text-caption font-medium text-fg-muted shadow-[0_1px_2px_rgb(28_25_23/0.06)]">{day}</p>
+              )}
+              <div className={`flex ${out ? 'justify-end' : 'justify-start'} ${grouped ? 'mt-0.5' : 'mt-2.5'}`}>
+                <div className={`max-w-[85%] rounded-[16px] px-3 py-2 shadow-[0_1px_2px_rgb(28_25_23/0.07)] desk:max-w-[62%] ${
+                  out
+                    ? `bg-brand-subtle ${last ? 'rounded-br-[5px]' : ''}`
+                    : `border border-border bg-card ${last ? 'rounded-bl-[5px]' : ''}`
                 }`}>
                   {/* Who sent it: the bot, a broadcast, or the person at the counter. */}
-                  {out && (
+                  {out && !grouped && (
                     <p className={`mb-0.5 text-caption font-semibold ${m.sent_by_name ? 'text-brand-fg' : 'text-fg-muted'}`}>
-                      {m.sent_by_name || 'Bot'}{template ? ' · Template' : ''}
+                      {sender}{template ? ' · approved template' : ''}
                     </p>
                   )}
-                  <p className="whitespace-pre-wrap break-words text-body-sm text-fg">
+                  <p className="whitespace-pre-wrap break-words text-body-sm leading-relaxed text-fg">
                     {template ? m.body.replace(/^\[template: ([^\]]+)\]\s*/, '$1 · ') : m.body}
+                    {/* The time rides the last line, the way every messaging app does it. */}
+                    <span className="float-right ml-3 translate-y-1 text-caption tabular-nums text-fg-muted">{clock(m.created_at)}</span>
                   </p>
-                  <p className="mt-0.5 text-right text-caption tabular-nums text-fg-muted">{clock(m.created_at)}</p>
                 </div>
               </div>
             </div>
@@ -395,18 +436,26 @@ function Thread({ conv, onBack, onChanged }) {
                 aria-label={`Reply to ${who(conv)}`} rows={1} value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
-                  // Enter sends on a keyboard; on a phone Enter is a new line and the button sends.
-                  if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(min-width: 1120px)').matches) {
+                  // Enter sends wherever there is a real keyboard — a laptop, or a
+                  // phone with one attached — not on a touch keyboard, where Enter
+                  // is a new line and the button is right there. Shift+Enter is
+                  // always a new line.
+                  if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(pointer: fine)').matches) {
                     e.preventDefault(); send();
                   }
                 }}
                 placeholder="Type a reply"
-                className="min-h-12! flex-1 resize-none py-3 desk:min-h-10! desk:py-2"
+                className="min-h-11! flex-1 resize-none rounded-[22px]! px-4 py-2.5"
               />
-              <Button tone="primary" icon={IconSend} onClick={send} disabled={!draft.trim() || busy === 'send'}>
-                {busy === 'send' ? 'Sending…' : 'Send'}
-              </Button>
+              <button
+                type="button" onClick={send} disabled={!draft.trim() || busy === 'send'}
+                aria-label={busy === 'send' ? 'Sending' : 'Send reply'}
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:bg-subtle disabled:text-fg-muted"
+              >
+                <IconSend size={20} />
+              </button>
             </div>
+            <p className="hidden text-caption text-fg-muted [@media(pointer:fine)]:block">Enter sends · Shift + Enter for a new line</p>
           </>
         ) : (
           <Banner
