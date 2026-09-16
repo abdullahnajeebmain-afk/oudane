@@ -1,54 +1,48 @@
-/* FILE LOCATION: oudane/app/globals.css  — REPLACE the whole file.
-   Tailwind v4: @theme turns these into real utility classes.
-   bg-paper, bg-surface, border-line, text-muted, bg-accent, text-accent-deep. */
+/* FILE: oudane/app/globals.css
+   Tailwind v4: @theme turns every token below into utility classes
+   (bg-card, text-fg-muted, border-border-input, hover:bg-hover, …).
+   Colours are named for their job, not their hue. */
 
 @import "tailwindcss";
 
 @theme {
-  --color-paper: #FAF7F2;
-  --color-surface: #FFFFFF;
-  --color-surface-2: #F2ECE2;
-  --color-line: #E2D9CB;
-  --color-text: #1A1613;
-  --color-muted: #6E6459;
-  --color-accent: #D9A441;
-  --color-accent-deep: #8A5F0F;
-  --color-accent-tint: #FCF3E2;
-  --color-accent-line: #E8D3A6;
-  --color-ok: #2F6B3F;
-  --color-warn: #A83A32;
-
-  /* ---- Semantic tokens (direction A, "Brass ledger") ---------------------
-     Named for their job, not their colour. New components (components/ui.js)
-     use only these; the legacy names above stay until every screen has moved
-     across, then they go. Contrast checked: every text pair ≥ 4.5:1, input
-     border ≥ 3:1 on white. */
+  /* ---- Palette: white ground, black ink, yellow for everything you touch --
+     Changed 16 Sept 2026 from brass and beige. Black stays exactly as it was;
+     every warm brown moved either to neutral grey (lines, secondary text) or
+     to the yellow ramp (interaction and brand). Contrast checked on white:
+     text pairs ≥ 4.5:1, input outline and focus indicator ≥ 3:1. */
 
   /* Surfaces */
-  --color-bg: #FFFFFF;              /* page — white (16 Sept 2026, live mode); cards separate by their border */
+  --color-bg: #FFFFFF;              /* page */
   --color-card: #FFFFFF;            /* cards, inputs, sheets */
-  --color-subtle: #F1EDE6;          /* hover, pressed, selected row, table head */
+  --color-subtle: #F5F5F5;          /* static neutral fills: tracks, table heads, info panels */
+
+  /* Interaction states: a yellow that deepens as the control is used */
+  --color-hover: #FEFCE8;           /* pointer over a tappable thing */
+  --color-pressed: #FEF9C3;         /* while pressed; the selected row, the current nav item */
+  --color-selected: #FEF08A;        /* a chosen option (Choice, cash/UPI filter) */
 
   /* Lines */
-  --color-border: #E5DFD5;          /* cards, dividers */
-  --color-border-input: #9A8B72;    /* input and secondary button outlines */
+  --color-border: #E5E5E5;          /* cards, dividers */
+  --color-border-input: #8A8A8A;    /* input and secondary button outlines   3.4:1 */
 
   /* Text */
-  --color-fg: #1C1917;              /* primary text          17.5:1 */
-  --color-fg-secondary: #57514A;    /* labels, supporting     7.8:1 */
-  --color-fg-muted: #756D63;        /* meta, placeholders     5.1:1 */
+  --color-fg: #1C1917;              /* primary text                          17.5:1 */
+  --color-fg-secondary: #525252;    /* labels, supporting                     7.8:1 */
+  --color-fg-muted: #737373;        /* meta, placeholders                     4.7:1 */
 
-  /* Actions: ink is the primary action; brass is the brand thread */
+  /* Actions: ink is the primary action; yellow is the brand thread */
   --color-primary: #1C1917;
   --color-primary-hover: #3A3530;
   --color-on-primary: #FFFFFF;
-  --color-brand: #B7862F;           /* active tab bar, focus ring, selected edge (non-text, 3.3:1) */
-  --color-brand-fg: #8A5F0F;        /* brand as text           5.6:1 */
-  --color-brand-subtle: #FAF3E3;    /* brand fill behind text */
+  --color-brand: #EAB308;           /* active tab bar, selected edge — decorative, never alone */
+  --color-brand-fg: #A16207;        /* yellow as text, and focus rings/borders  4.9:1 */
+  --color-brand-subtle: #FEFCE8;    /* yellow fill behind text: returning customer, notices */
 
-  /* Status: fixed pairs, never an alpha tint */
+  /* Status: fixed pairs, never an alpha tint. Warning is a clear orange so it
+     never reads as the brand yellow. */
   --color-success-fg: #1E7A4A;  --color-success-bg: #EAF5EE;  --color-success-border: #B9DEC6;
-  --color-warning-fg: #B54708;  --color-warning-bg: #FEF3E2;  --color-warning-border: #F5CFA0;
+  --color-warning-fg: #C2410C;  --color-warning-bg: #FFF1E7;  --color-warning-border: #FDCBA4;
   --color-critical-fg: #B42318; --color-critical-bg: #FDECEA; --color-critical-border: #F4BFB9;
   --color-critical-solid: #B42318;
   --color-info-fg: #175CD3;     --color-info-bg: #EAF2FD;     --color-info-border: #BCD3F5;
@@ -81,17 +75,17 @@
 
 html, body {
   background: var(--color-bg);
-  color: var(--color-text);
+  color: var(--color-fg);
   -webkit-font-smoothing: antialiased;
 }
 
 /* Numerals never shift width as they update. */
 .nums { font-variant-numeric: tabular-nums; }
 
-/* Focus border. Brass on white is ~2.2:1, under the 3:1 a focus indicator needs,
-   so inputs take the deep brass instead. Unlayered on purpose: it beats every
-   `focus:border-accent` utility in @layer utilities without editing each screen. */
-input:focus, textarea:focus, select:focus { border-color: var(--color-accent-deep); }
+/* Focus border. The brand yellow on white is ~2:1, under the 3:1 a focus indicator
+   needs, so inputs take the dark gold instead. Unlayered on purpose: it beats every
+   focus utility in @layer utilities without editing each screen. */
+input:focus, textarea:focus, select:focus { border-color: var(--color-brand-fg); }
 
 /* Kill number-input spinners — staff use the numeric keypad. */
 input[type="number"]::-webkit-outer-spin-button,

@@ -318,8 +318,8 @@ export default function SalesPage() {
           return (
             <button
               key={mode} type="button" onClick={() => pickMode(mode)} aria-pressed={on}
-              className={`rounded-control border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${
-                on ? 'border-brand bg-brand-subtle shadow-[inset_0_0_0_1px_var(--color-brand)]' : 'border-border-input bg-card hover:bg-subtle'
+              className={`rounded-control border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg ${
+                on ? 'border-brand bg-selected shadow-[inset_0_0_0_1px_var(--color-brand)]' : 'border-border-input bg-card hover:bg-hover active:bg-pressed'
               }`}
             >
               <span className="flex items-baseline justify-between gap-2 text-small">
@@ -392,7 +392,7 @@ export default function SalesPage() {
       </Card>
       <Card
         as="button" type="button" onClick={() => setShowTop(true)}
-        className="text-left transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        className="text-left transition-colors hover:bg-hover active:bg-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg"
       >
         <span className="flex items-center justify-between gap-2">
           <span className="text-small font-medium text-fg-secondary">Top seller</span>
@@ -492,7 +492,7 @@ export default function SalesPage() {
             return (
               <tr
                 key={b.key} onClick={() => setOpenKey(b.key)}
-                className={`cursor-pointer transition-colors ${selected ? 'bg-subtle' : 'hover:bg-subtle'}`}
+                className={`cursor-pointer transition-colors ${selected ? 'bg-pressed' : 'hover:bg-hover active:bg-pressed'}`}
               >
                 <td className="px-4 py-3 text-body-sm tabular-nums">
                   {/* A real button so the bill opens from the keyboard too. */}
@@ -821,7 +821,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
                 {selectable ? (
                   <button
                     type="button" onClick={() => togglePick(it.id)} aria-pressed={on}
-                    className={`flex min-h-12 w-full items-center gap-3 px-2 py-2.5 text-left transition-colors ${on ? 'bg-critical-bg' : 'hover:bg-subtle'}`}
+                    className={`flex min-h-12 w-full items-center gap-3 px-2 py-2.5 text-left transition-colors ${on ? 'bg-critical-bg' : 'hover:bg-hover active:bg-pressed'}`}
                   >
                     <span aria-hidden="true" className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] border-2 ${
                       on ? 'border-critical-solid bg-critical-solid text-on-primary' : 'border-border-input bg-card'

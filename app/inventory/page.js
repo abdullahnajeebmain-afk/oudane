@@ -346,7 +346,7 @@ export default function InventoryPage() {
   );
 
   const rowCls = (selected) =>
-    `cursor-pointer transition-colors ${selected ? 'bg-subtle' : 'hover:bg-subtle'}`;
+    `cursor-pointer transition-colors ${selected ? 'bg-pressed' : 'hover:bg-hover active:bg-pressed'}`;
 
   const supplyTable = (list) => (
     <Card padded={false} className="overflow-x-auto">

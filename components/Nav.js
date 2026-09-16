@@ -173,7 +173,7 @@ export default function Nav() {
                 href={it.href}
                 aria-current={active ? 'page' : undefined}
                 className={`flex h-10 items-center gap-3 rounded-control px-3 text-body-sm transition-colors ${
-                  active ? 'bg-subtle font-semibold text-fg' : 'font-medium text-fg-secondary hover:bg-subtle hover:text-fg'
+                  active ? 'bg-pressed font-semibold text-fg' : 'font-medium text-fg-secondary hover:bg-hover active:bg-pressed hover:text-fg'
                 }`}
               >
                 <Icon size={20} className={active ? 'text-brand-fg' : 'text-fg-muted'} />
@@ -200,7 +200,7 @@ export default function Nav() {
           </span>
           <button
             onClick={() => supabase.auth.signOut()}
-            className="h-8 rounded-control px-2 text-small font-medium text-fg-secondary transition-colors hover:bg-subtle hover:text-fg"
+            className="h-8 rounded-control px-2 text-small font-medium text-fg-secondary transition-colors hover:bg-hover active:bg-pressed hover:text-fg"
           >
             Sign out
           </button>

@@ -537,7 +537,7 @@ export default function BillScreen() {
   // +91 is drawn, not typed, so staff don't add it themselves. The hero of the
   // screen: larger than any other control, readable at arm's length.
   const phoneInput = (big) => (
-    <div className={`flex items-center rounded-control border border-border-input bg-card transition-colors focus-within:border-brand focus-within:outline-2 focus-within:outline-brand/30 ${
+    <div className={`flex items-center rounded-control border border-border-input bg-card transition-colors focus-within:border-brand-fg focus-within:outline-2 focus-within:outline-brand/30 ${
       big ? 'h-16 text-[30px]' : 'h-14 text-[24px]'
     }`}>
       <span className="pl-4 pr-2 font-medium tabular-nums text-fg-muted">+91</span>
@@ -735,7 +735,7 @@ export default function BillScreen() {
       {list.map((f) => (
         <button
           key={f.id} type="button" onClick={() => addFragrance(f)}
-          className={`min-h-12 rounded-control border border-border bg-card py-2.5 text-left font-medium text-fg transition-colors hover:border-border-input hover:bg-subtle active:bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand desk:min-h-11 desk:px-3 desk:text-body-sm ${
+          className={`min-h-12 rounded-control border border-border bg-card py-2.5 text-left font-medium text-fg transition-colors hover:border-border-input hover:bg-hover active:bg-pressed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg desk:min-h-11 desk:px-3 desk:text-body-sm ${
             row ? 'px-2.5 text-body-sm leading-tight' : 'px-3 text-body'
           }`}
         >
@@ -755,7 +755,7 @@ export default function BillScreen() {
 
   const offerName = (id) => offers.find((o) => o.id === id)?.name;
 
-  const stepBtn = 'flex h-12 w-12 items-center justify-center text-title text-fg-secondary transition-colors hover:bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand desk:h-10 desk:w-10';
+  const stepBtn = 'flex h-12 w-12 items-center justify-center text-title text-fg-secondary transition-colors hover:bg-hover active:bg-pressed hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-fg desk:h-10 desk:w-10';
 
   const cartLines = cart.map((l) => {
     const rows = priced.filter((r) => r.key === l.key);
@@ -851,7 +851,7 @@ export default function BillScreen() {
           {phoneDone && !declined && (
             <button
               type="button" onClick={changeNumber} aria-label={`Change phone number ${phone}`}
-              className="flex min-h-14 w-full items-center gap-3 rounded-card border border-brand/40 bg-brand-subtle px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="flex min-h-14 w-full items-center gap-3 rounded-card border border-brand/40 bg-brand-subtle px-4 py-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg"
             >
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body font-semibold text-brand-fg">
@@ -944,7 +944,7 @@ export default function BillScreen() {
             {phoneDone && !declined ? (
               <button
                 type="button" onClick={changeNumber} aria-label={`Change phone number ${phone}`}
-                className="w-full rounded-card border border-brand/40 bg-brand-subtle p-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="w-full rounded-card border border-brand/40 bg-brand-subtle p-3.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg"
               >
                 <span className="flex items-baseline justify-between gap-2">
                   <span className="font-display text-title font-semibold tabular-nums">{phoneText(phone)}</span>

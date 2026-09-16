@@ -276,7 +276,7 @@ export default function ReservationsPage() {
                       key={g.key} tabIndex={0}
                       onClick={() => pick(g)}
                       onKeyDown={(e) => { if (e.key === 'Enter') pick(g); }}
-                      className="cursor-pointer outline-none transition-colors hover:bg-subtle focus-visible:bg-subtle"
+                      className="cursor-pointer outline-none transition-colors hover:bg-hover active:bg-pressed focus-visible:bg-hover"
                     >
                       <td className="px-4 py-3">
                         <div className="font-medium">{g.customer_name || phoneText(g.phone)}</div>

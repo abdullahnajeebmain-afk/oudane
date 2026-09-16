@@ -118,8 +118,8 @@ export default function InboxPage() {
                 <li key={c.id}>
                   <button
                     type="button" onClick={() => setOpenId(c.id)} aria-current={c.id === openId || undefined}
-                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-subtle focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand desk:px-5 ${
-                      c.id === openId ? 'bg-subtle' : ''
+                    className={`flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-hover active:bg-pressed focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-fg desk:px-5 ${
+                      c.id === openId ? 'bg-pressed' : ''
                     }`}
                   >
                     <span className="min-w-0 flex-1">
@@ -316,7 +316,7 @@ function Thread({ conv, onBack, onChanged }) {
         </div>
         <a
           href={`tel:+91${conv.phone}`} aria-label={`Call ${who(conv)}`}
-          className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-control text-fg-secondary transition-colors hover:bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand desk:h-10 desk:w-10"
+          className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-control text-fg-secondary transition-colors hover:bg-hover active:bg-pressed hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg desk:h-10 desk:w-10"
         >
           <IconPhone size={22} />
         </a>
@@ -381,7 +381,7 @@ function Thread({ conv, onBack, onChanged }) {
               <div className={`flex ${out ? 'justify-end' : 'justify-start'} ${grouped ? 'mt-0.5' : 'mt-2.5'}`}>
                 <div className={`max-w-[85%] rounded-[16px] px-3 py-2 shadow-[0_1px_2px_rgb(28_25_23/0.07)] desk:max-w-[62%] ${
                   out
-                    ? `bg-brand-subtle ${last ? 'rounded-br-[5px]' : ''}`
+                    ? `bg-pressed ${last ? 'rounded-br-[5px]' : ''}`
                     : `border border-border bg-card ${last ? 'rounded-bl-[5px]' : ''}`
                 }`}>
                   {/* Who sent it: the bot, a broadcast, or the person at the counter. */}
@@ -424,7 +424,7 @@ function Thread({ conv, onBack, onChanged }) {
                 <button
                   key={label} type="button"
                   onClick={() => { setDraft((d) => (d.trim() ? `${d.trim()} ${text}` : text)); boxRef.current?.focus(); }}
-                  className="h-8 shrink-0 rounded-full border border-border-input bg-card px-3 text-small font-medium text-fg-secondary transition-colors hover:bg-subtle hover:text-fg"
+                  className="h-8 shrink-0 rounded-full border border-border-input bg-card px-3 text-small font-medium text-fg-secondary transition-colors hover:bg-hover active:bg-pressed hover:text-fg"
                 >
                   {label}
                 </button>
@@ -450,7 +450,7 @@ function Thread({ conv, onBack, onChanged }) {
               <button
                 type="button" onClick={send} disabled={!draft.trim() || busy === 'send'}
                 aria-label={busy === 'send' ? 'Sending' : 'Send reply'}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:bg-subtle disabled:text-fg-muted"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-primary text-on-primary transition-colors hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg disabled:bg-subtle disabled:text-fg-muted"
               >
                 <IconSend size={20} />
               </button>

@@ -16,7 +16,7 @@ import {
   IconBack, IconChevron, IconClose, IconInfo, IconSuccess, IconWarning, IconCheck,
 } from './icons';
 
-const focusRing = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand';
+const focusRing = 'outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg';
 
 /* ------------------------------------------------------------------ Button */
 
@@ -29,8 +29,8 @@ const BUTTON_SIZE = {
 const BUTTON_TONE = {
   // The one primary action on a view. Ink, not brass: brass is the brand thread.
   primary: 'bg-primary text-on-primary hover:bg-primary-hover disabled:bg-subtle disabled:text-fg-muted',
-  secondary: 'border border-border-input bg-card text-fg hover:bg-subtle disabled:border-border disabled:text-fg-muted',
-  quiet: 'text-fg-secondary hover:bg-subtle hover:text-fg disabled:text-fg-muted',
+  secondary: 'border border-border-input bg-card text-fg hover:bg-hover active:bg-pressed disabled:border-border disabled:text-fg-muted',
+  quiet: 'text-fg-secondary hover:bg-hover active:bg-pressed hover:text-fg disabled:text-fg-muted',
   // Irreversible actions, and only at the moment of confirming them.
   destructive: 'bg-critical-solid text-on-primary hover:opacity-90 disabled:bg-subtle disabled:text-fg-muted',
   // Entry point to something destructive (opens a confirm), quieter than the confirm itself.
@@ -57,7 +57,7 @@ export function Button({
 // Icon-only control. Always needs a label for screen readers.
 export function IconButton({ icon: Icon, label, href, size = 'md', className = '', ...rest }) {
   const box = size === 'sm' ? 'h-10 w-10 desk:h-8 desk:w-8' : 'h-12 w-12 desk:h-10 desk:w-10';
-  const cls = `inline-flex shrink-0 items-center justify-center rounded-control text-fg-secondary transition-colors hover:bg-subtle hover:text-fg ${focusRing} ${box} ${className}`;
+  const cls = `inline-flex shrink-0 items-center justify-center rounded-control text-fg-secondary transition-colors hover:bg-hover active:bg-pressed hover:text-fg ${focusRing} ${box} ${className}`;
   return href
     ? <Link href={href} aria-label={label} className={cls} {...rest}><Icon size={22} /></Link>
     : <button type="button" aria-label={label} className={cls} {...rest}><Icon size={22} /></button>;
@@ -137,8 +137,8 @@ export function ListRow({ title, subtitle, leading, trailing, href, onClick, sel
     </>
   );
   const cls = `flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left transition-colors desk:min-h-12 ${
-    interactive ? `hover:bg-subtle ${focusRing} focus-visible:-outline-offset-2` : ''
-  } ${selected ? 'bg-subtle' : ''} ${className}`;
+    interactive ? `hover:bg-hover active:bg-pressed ${focusRing} focus-visible:-outline-offset-2` : ''
+  } ${selected ? 'bg-pressed' : ''} ${className}`;
   return (
     <li>
       {href ? <Link href={href} className={cls}>{body}</Link>
@@ -226,7 +226,7 @@ export function Field({ label, help, error, optional, children, className = '' }
   );
 }
 
-const inputBase = `w-full rounded-control border bg-card text-body text-fg placeholder:text-fg-muted transition-colors focus:border-brand focus:outline-2 focus:outline-offset-0 focus:outline-brand/30 disabled:bg-subtle disabled:text-fg-muted`;
+const inputBase = `w-full rounded-control border bg-card text-body text-fg placeholder:text-fg-muted transition-colors focus:border-brand-fg focus:outline-2 focus:outline-offset-0 focus:outline-brand/30 disabled:bg-subtle disabled:text-fg-muted`;
 
 export function TextInput({ invalid, prefix, suffix, className = '', ...rest }) {
   const border = invalid || rest['aria-invalid'] ? 'border-critical-fg' : 'border-border-input';
@@ -234,7 +234,7 @@ export function TextInput({ invalid, prefix, suffix, className = '', ...rest }) 
     return <input className={`${inputBase} ${border} h-12 px-3 desk:h-10 ${className}`} {...rest} />;
   }
   return (
-    <div className={`flex h-12 items-center rounded-control border bg-card transition-colors focus-within:border-brand focus-within:outline-2 focus-within:outline-brand/30 desk:h-10 ${border} ${className}`}>
+    <div className={`flex h-12 items-center rounded-control border bg-card transition-colors focus-within:border-brand-fg focus-within:outline-2 focus-within:outline-brand/30 desk:h-10 ${border} ${className}`}>
       {prefix && <span className="pl-3 text-body text-fg-muted">{prefix}</span>}
       <input className="h-full min-w-0 flex-1 bg-transparent px-3 text-body text-fg tabular-nums outline-none placeholder:text-fg-muted" {...rest} />
       {suffix && <span className="pr-3 text-body text-fg-muted">{suffix}</span>}
@@ -264,8 +264,8 @@ export function Choice({ selected, onClick, children, description, className = '
       type="button" aria-pressed={selected} onClick={onClick}
       className={`relative flex min-h-12 items-center gap-2 rounded-control border px-3 py-2 text-left transition-colors desk:min-h-10 ${focusRing} ${
         selected
-          ? 'border-brand bg-brand-subtle text-fg shadow-[inset_0_0_0_1px_var(--color-brand)]'
-          : 'border-border-input bg-card text-fg hover:bg-subtle'
+          ? 'border-brand bg-selected text-fg shadow-[inset_0_0_0_1px_var(--color-brand)]'
+          : 'border-border-input bg-card text-fg hover:bg-hover active:bg-pressed'
       } ${className}`}
       {...rest}
     >

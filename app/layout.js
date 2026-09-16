@@ -52,7 +52,7 @@ export default function RootLayout({ children }) {
           covers only this element's attributes, not the tree below it. */}
       <body
         suppressHydrationWarning
-        className="min-h-screen bg-bg font-sans text-text antialiased"
+        className="min-h-screen bg-bg font-sans text-fg antialiased"
       >
         <AuthGate>
           <div className="desk:flex desk:h-screen desk:overflow-hidden">
