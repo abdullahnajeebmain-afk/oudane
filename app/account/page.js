@@ -62,7 +62,9 @@ export default function Page() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body font-semibold">{display(me?.name) || ' '}</span>
-            <span className="block truncate text-small text-fg-muted">{me ? [me.username && `Username ${me.username}`, me.email].filter(Boolean).join(' · ') : ' '}</span>
+            {/* Username on its own line: it's what they sign in with, so it must never be cut off. */}
+            <span className="block truncate text-small text-fg-secondary">{me?.username ? `Username ${me.username}` : ' '}</span>
+            <span className="block truncate text-small text-fg-muted">{me?.email || ' '}</span>
           </span>
           <Button tone="secondary" onClick={() => supabase.auth.signOut()}>Sign out</Button>
         </Card>

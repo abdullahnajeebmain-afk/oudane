@@ -402,7 +402,7 @@ export default function InventoryPage() {
       {q
         ? <EmptyState title={`No fragrance matches “${query.trim()}”`}>Check the spelling, or add it as a new fragrance.</EmptyState>
         : view === 'low'
-          ? <EmptyState title="Nothing is running low">Every fragrance has enough oil for the next few weeks.</EmptyState>
+          ? <EmptyState title="No fragrance is running low">Every fragrance has enough oil for the next few weeks.</EmptyState>
           : <EmptyState title="No fragrances yet" />}
     </Card>
   );

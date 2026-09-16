@@ -178,7 +178,7 @@ export default function OffersPage() {
 
       {status === 'ready' && (
         <>
-          {conflicts.length > 0 && (
+          {isOwner && conflicts.length > 0 && (
             <Banner tone="warning" title="Offers overlap">
               <ul className="space-y-0.5">{conflicts.map((c) => <li key={c}>{c}</li>)}</ul>
             </Banner>
