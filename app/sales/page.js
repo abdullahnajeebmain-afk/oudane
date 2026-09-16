@@ -747,6 +747,9 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
         bill_id: it.bill_id, bill_number: it.bill_number, payment_mode: it.payment_mode,
         // Below the catalogue price is the owner's own call, recorded as such.
         list_price: listPrice, price_reason: newPrice < listPrice ? 'owner_approved' : null,
+        // A two-row insert sends every column for both rows, so a column only the
+        // reversal names would arrive here as null rather than its default.
+        offer_id: null, reverses_sale_id: null, reversal_reason: null, returns_oil: false,
         created_by: userId,
       },
     ]);
