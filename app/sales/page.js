@@ -512,7 +512,7 @@ export default function SalesPage() {
                 </td>
                 <td className="truncate px-4 py-3 text-body-sm text-fg-secondary" title={summary.map((it) => it.label).join(', ')}>
                   {summary.map((it, n, arr) => (
-                    <span key={it.label} className={it.reversed ? 'text-fg-muted line-through' : ''}>
+                    <span key={`${n}-${it.label}`} className={it.reversed ? 'text-fg-muted line-through' : ''}>
                       {it.label}{n < arr.length - 1 ? ', ' : ''}
                     </span>
                   ))}
