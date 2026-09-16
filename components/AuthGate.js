@@ -160,9 +160,13 @@ export default function AuthGate({ children }) {
             </Banner>
           )}
           {notice && notice !== 'staff' && <Banner tone="success" title="Check the owner’s email">{notice}</Banner>}
-          <Button tone="primary" size="lg" block type="submit" disabled={busy}>
-            {busy ? 'Sending…' : 'Send reset link'}
-          </Button>
+          {/* Staff can't reset by email, so once we know it's a staff username the
+              only way on is back to sign in. Editing the username brings it back. */}
+          {notice !== 'staff' && (
+            <Button tone="primary" size="lg" block type="submit" disabled={busy}>
+              {busy ? 'Checking…' : 'Continue'}
+            </Button>
+          )}
           <Button tone="quiet" block onClick={() => go('signin')}>Back to sign in</Button>
         </form>
       </Shell>
