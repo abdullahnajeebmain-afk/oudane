@@ -51,7 +51,7 @@ export async function POST(request) {
   // auth user, which the browser cannot read.
   if (action === 'list') {
     const [{ data: rows, error }, { data: users }] = await Promise.all([
-      admin.from('staff').select('id,name,is_owner')
+      admin.from('staff').select('id,name,username,is_owner')
         .order('is_owner', { ascending: false }).order('name'),
       // ponytail: first 1000 logins only; a perfume counter will not get near it.
       admin.auth.admin.listUsers({ perPage: 1000 }),
@@ -98,6 +98,13 @@ export async function POST(request) {
     const email = (body.email || '').trim().toLowerCase();
     if (!name) return Response.json({ error: 'Enter a name.' }, { status: 400 });
     if (!email.includes('@')) return Response.json({ error: 'Enter an email.' }, { status: 400 });
+    // Staff sign in with this; the email is only for password resets (migration 019).
+    const username = (body.username || '').trim().toLowerCase();
+    if (!/^[a-z0-9._]{3,20}$/.test(username)) {
+      return Response.json({ error: 'Username: 3–20 letters or numbers, no spaces.' }, { status: 400 });
+    }
+    const { data: taken } = await admin.from('staff').select('id').eq('username', username).maybeSingle();
+    if (taken) return Response.json({ error: `The username "${username}" is already taken.` }, { status: 400 });
 
     // email_confirm: the owner is vouching for the address, and no mail is sent.
     const { data, error } = await admin.auth.admin.createUser({
@@ -106,7 +113,7 @@ export async function POST(request) {
     if (error) return Response.json({ error: error.message }, { status: 400 });
 
     const { error: rowError } = await admin
-      .from('staff').insert({ id: data.user.id, name, is_owner: false });
+      .from('staff').insert({ id: data.user.id, name, username, is_owner: false });
     if (rowError) {
       // A login with no staff row can sign in but every screen fails. Undo it.
       await admin.auth.admin.deleteUser(data.user.id);

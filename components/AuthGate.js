@@ -1,6 +1,8 @@
 // FILE: oudane/components/AuthGate.js
 //
-// Sign in, forgot password, and set a new password from the emailed link.
+// Sign in with a username, forgot password, and set a new password from the
+// emailed link. Staff sign in with a username (app/api/login/route.js); the
+// email on the login is only for password resets.
 //
 // The reset email only reaches addresses on the Supabase project's team (the
 // built-in mailer's rule), which in practice means the owner. Staff passwords
@@ -27,6 +29,7 @@ export default function AuthGate({ children }) {
   const [checking, setChecking] = useState(true);
   const [mode, setMode] = useState('signin'); // signin | forgot | recover
   const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -60,8 +63,20 @@ export default function AuthGate({ children }) {
   async function signIn(e) {
     e.preventDefault();
     setBusy(true); setError('');
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setError(error.message);
+    try {
+      const res = await fetch('/api/login', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) setError(body.error || 'Sign in failed. Try again.');
+      else {
+        const { error } = await supabase.auth.setSession(body);
+        if (error) setError(error.message);
+      }
+    } catch {
+      setError('No internet connection. Try again when you are back online.');
+    }
     setBusy(false);
   }
 
@@ -143,10 +158,13 @@ export default function AuthGate({ children }) {
   }
 
   return (
-    <Shell title="Sign in" sub="Use the email and password the owner gave you.">
+    <Shell title="Sign in" sub="Use the username and password the owner gave you.">
       <form onSubmit={signIn} className="space-y-4">
-        <Field label="Email">
-          {(p) => <TextInput {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />}
+        <Field label="Username">
+          {(p) => (
+            <TextInput {...p} value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username"
+              autoCapitalize="none" autoCorrect="off" spellCheck={false} required autoFocus />
+          )}
         </Field>
         <Field label="Password">
           {(p) => (

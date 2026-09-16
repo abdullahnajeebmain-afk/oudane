@@ -46,8 +46,8 @@ export default function Page() {
       const { data: auth } = await supabase.auth.getUser();
       if (!auth?.user) return;
       const { data: mine } = await supabase
-        .from('staff').select('name,is_owner').eq('id', auth.user.id).maybeSingle();
-      setMe({ email: auth.user.email, name: mine?.name, isOwner: !!mine?.is_owner });
+        .from('staff').select('name,username,is_owner').eq('id', auth.user.id).maybeSingle();
+      setMe({ email: auth.user.email, name: mine?.name, username: mine?.username, isOwner: !!mine?.is_owner });
     })();
   }, []);
 
@@ -62,7 +62,7 @@ export default function Page() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-body font-semibold">{display(me?.name) || ' '}</span>
-            <span className="block truncate text-small text-fg-muted">{me?.email || ' '}</span>
+            <span className="block truncate text-small text-fg-muted">{me ? [me.username && `Username ${me.username}`, me.email].filter(Boolean).join(' · ') : ' '}</span>
           </span>
           <Button tone="secondary" onClick={() => supabase.auth.signOut()}>Sign out</Button>
         </Card>
@@ -120,7 +120,7 @@ function StaffSection() {
                 <span className={`block truncate text-body font-medium desk:text-body-sm ${s.active ? '' : 'text-fg-muted'}`}>
                   {display(s.name)}
                 </span>
-                <span className="block text-small text-fg-muted">{s.is_owner ? 'Owner' : 'Staff'}</span>
+                <span className="block text-small text-fg-muted">{s.is_owner ? 'Owner' : 'Staff'} · {s.username}</span>
               </span>
               {!s.is_owner && !s.active && <Badge>Deactivated</Badge>}
               {!s.is_owner && openId !== s.id && confirmId !== s.id && (
@@ -204,6 +204,7 @@ function SetPassword({ person, onDone }) {
 
 function AddStaff({ onAdded, onClose }) {
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -215,9 +216,9 @@ function AddStaff({ onAdded, onClose }) {
     if (password.length < 8) { setError('The password needs at least 8 characters.'); return; }
     setBusy(true); setError(''); setAdded('');
     try {
-      await staffApi({ action: 'create', name, email, password });
-      setAdded(`${display(name.trim())} can now sign in with ${email.trim().toLowerCase()}.`);
-      setName(''); setEmail(''); setPassword('');
+      await staffApi({ action: 'create', name, username, email, password });
+      setAdded(`${display(name.trim())} can now sign in with the username ${username}.`);
+      setName(''); setUsername(''); setEmail(''); setPassword('');
       onAdded();
     } catch (err) {
       setError(err.message); // form keeps what was typed
@@ -230,11 +231,17 @@ function AddStaff({ onAdded, onClose }) {
       <p className="text-body font-semibold">Add staff</p>
       {added && <Banner tone="success" title="Staff added">{added}</Banner>}
       {error && <Banner tone="critical" title="Not added">{error}</Banner>}
-      <div className="grid gap-4 desk:grid-cols-3">
+      <div className="grid gap-4 desk:grid-cols-2">
         <Field label="Name">
           {(p) => <TextInput {...p} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" required />}
         </Field>
-        <Field label="Email">
+        <Field label="Username" help="What they type to sign in. Letters and numbers, no spaces.">
+          {(p) => (
+            <TextInput {...p} value={username} onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/\s/g, ''))}
+              autoComplete="off" autoCapitalize="none" spellCheck={false} minLength={3} maxLength={20} required />
+          )}
+        </Field>
+        <Field label="Email" help="Only for resetting a forgotten password.">
           {(p) => <TextInput {...p} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" required />}
         </Field>
         <Field label="Password" help="8+ characters. No email is sent.">
