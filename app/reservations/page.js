@@ -251,7 +251,7 @@ export default function ReservationsPage() {
                   trailing={
                     <span className="flex flex-col items-end gap-1">
                       <span className={`text-body-sm font-semibold tabular-nums ${g.open ? '' : 'text-fg-muted'}`}>{rupees(g.total)}</span>
-                      {g.lowOil ? <Badge tone="warning">Low oil</Badge> : <StatusBadge status={g.status} />}
+                      {g.lowOil ? <Badge tone="critical">Low oil</Badge> : <StatusBadge status={g.status} />}
                     </span>
                   }
                 />
@@ -292,7 +292,7 @@ export default function ReservationsPage() {
                       <td className="px-4 py-3">
                         <span className="flex flex-wrap gap-1.5">
                           <StatusBadge status={g.status} />
-                          {g.lowOil && <Badge tone="warning">Low oil</Badge>}
+                          {g.lowOil && <Badge tone="critical">Low oil</Badge>}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-fg-muted tabular-nums">{ago(g.created_at)}</td>
@@ -574,7 +574,7 @@ function DetailSheet({
                   {it.fragrance_name} <span className="text-fg-muted">· {it.size_ml} ml</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
-                  {it.can_make === false && isOpenStatus(it.status) && <Badge tone="warning">Low oil</Badge>}
+                  {it.can_make === false && isOpenStatus(it.status) && <Badge tone="critical">Low oil</Badge>}
                   {it.status !== group.status && <StatusBadge status={it.status} />}
                   <span className="text-body-sm font-medium tabular-nums">{rupees(priceOf(it))}</span>
                 </span>

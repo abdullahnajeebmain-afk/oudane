@@ -28,7 +28,7 @@
   /* Text */
   --color-fg: #1C1917;              /* primary text                          17.5:1 */
   --color-fg-secondary: #525252;    /* labels, supporting                     7.8:1 */
-  --color-fg-muted: #737373;        /* meta, placeholders                     4.7:1 */
+  --color-fg-muted: #6B6B6B;        /* meta, placeholders   5.3:1 white, 5.0:1 on pressed */
 
   /* Actions: ink is the primary action; yellow is the brand thread */
   --color-primary: #1C1917;
