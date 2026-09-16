@@ -319,12 +319,12 @@ export default function SalesPage() {
             <button
               key={mode} type="button" onClick={() => pickMode(mode)} aria-pressed={on}
               className={`rounded-control border px-3 py-2.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-fg ${
-                on ? 'border-brand bg-selected shadow-[inset_0_0_0_1px_var(--color-brand)]' : 'border-border-input bg-card hover:bg-hover active:bg-pressed'
+                on ? 'border-brand bg-pressed shadow-[inset_0_0_0_1px_var(--color-brand)]' : 'border-border-input bg-card hover:bg-hover active:bg-pressed'
               }`}
             >
               <span className="flex items-baseline justify-between gap-2 text-small">
                 <span className="font-medium text-fg-secondary">{title}</span>
-                <span className="tabular-nums text-fg-muted">
+                <span className={`tabular-nums ${on ? 'text-fg-secondary' : 'text-fg-muted'}`}>
                   {close[mode].list.length} bill{close[mode].list.length === 1 ? '' : 's'}
                 </span>
               </span>

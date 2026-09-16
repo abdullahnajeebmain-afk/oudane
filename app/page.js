@@ -796,7 +796,7 @@ export default function BillScreen() {
         </div>
         <div className="flex items-center justify-between gap-2">
           <Segmented
-            label={`Size of ${l.name}`} value={l.size} onChange={(s) => setSize(l.key, s)}
+            tone="neutral" label={`Size of ${l.name}`} value={l.size} onChange={(s) => setSize(l.key, s)}
             options={SIZES.map((s) => [s, `${s} ml`])}
           />
           <div className="flex items-center overflow-hidden rounded-control border border-border-input bg-card">
@@ -856,13 +856,12 @@ export default function BillScreen() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-body font-semibold text-brand-fg">
                   {customer?.name || name || 'New customer'}
-                  <span className="font-normal tabular-nums text-fg-secondary"> · {phoneText(phone)}</span>
                 </span>
-                {lastBuy && (
-                  <span className="block truncate text-small text-fg-muted">
-                    Last bought {lastBuy.fragrance_name} {lastBuy.size_ml} ml, {shortDate(lastBuy.sold_at)}
-                  </span>
-                )}
+                {/* The number on its own line, never cut off: it is what staff read back. */}
+                <span className="block text-small text-fg-secondary">
+                  <span className="whitespace-nowrap tabular-nums">{phoneText(phone)}</span>
+                  {lastBuy && <> · Last bought {lastBuy.fragrance_name} {lastBuy.size_ml} ml, {shortDate(lastBuy.sold_at)}</>}
+                </span>
               </span>
               <span className="shrink-0 text-body-sm font-semibold text-fg">Change</span>
             </button>

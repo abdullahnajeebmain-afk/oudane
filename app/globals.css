@@ -19,8 +19,7 @@
 
   /* Interaction states: a yellow that deepens as the control is used */
   --color-hover: #FEFCE8;           /* pointer over a tappable thing */
-  --color-pressed: #FEF9C3;         /* while pressed; the selected row, the current nav item */
-  --color-selected: #FEF08A;        /* a chosen option (Choice, cash/UPI filter) */
+  --color-pressed: #FEF9C3;         /* while pressed; the selected row, nav item, option or size */
 
   /* Lines */
   --color-border: #E5E5E5;          /* cards, dividers */

@@ -710,7 +710,7 @@ function AddReservation({ fragrances, onClose, onCreated }) {
                 )}
               </div>
               <div className="flex items-center justify-between gap-3">
-                <Segmented
+                <Segmented tone="neutral"
                   label={`Size of perfume ${i + 1}`} value={l.size} onChange={(s) => update(l.key, { size: s })}
                   options={SIZES.map((s) => [s, `${s} ml`])}
                 />

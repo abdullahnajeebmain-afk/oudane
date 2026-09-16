@@ -18,7 +18,7 @@ import {
 
 const SWATCHES = [
   ['Page', 'bg-bg', '#FFFFFF'], ['Card', 'bg-card', '#FFFFFF'], ['Subtle', 'bg-subtle', '#F5F5F5'],
-  ['Hover', 'bg-hover', '#FEFCE8'], ['Pressed', 'bg-pressed', '#FEF9C3'], ['Selected', 'bg-selected', '#FEF08A'],
+  ['Hover', 'bg-hover', '#FEFCE8'], ['Pressed', 'bg-pressed', '#FEF9C3'],
   ['Border', 'bg-border', '#E5E5E5'], ['Input border', 'bg-border-input', '#8A8A8A'],
   ['Text', 'bg-fg', '#1C1917'], ['Secondary text', 'bg-fg-secondary', '#525252'], ['Muted text', 'bg-fg-muted', '#737373'],
   ['Primary', 'bg-primary', '#1C1917'], ['Brand', 'bg-brand', '#EAB308'], ['Brand text', 'bg-brand-fg', '#A16207'], ['Brand fill', 'bg-brand-subtle', '#FEFCE8'],

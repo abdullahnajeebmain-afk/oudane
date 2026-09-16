@@ -264,14 +264,15 @@ export function Choice({ selected, onClick, children, description, className = '
       type="button" aria-pressed={selected} onClick={onClick}
       className={`relative flex min-h-12 items-center gap-2 rounded-control border px-3 py-2 text-left transition-colors desk:min-h-10 ${focusRing} ${
         selected
-          ? 'border-brand bg-selected text-fg shadow-[inset_0_0_0_1px_var(--color-brand)]'
+          ? 'border-brand bg-pressed text-fg shadow-[inset_0_0_0_1px_var(--color-brand)]'
           : 'border-border-input bg-card text-fg hover:bg-hover active:bg-pressed'
       } ${className}`}
       {...rest}
     >
       <span className="min-w-0 flex-1">
         <span className="block text-body-sm font-semibold">{children}</span>
-        {description && <span className="block text-small text-fg-muted">{description}</span>}
+        {/* Secondary, not muted, grey: muted text falls under 4.5:1 on the selected yellow. */}
+        {description && <span className={`block text-small ${selected ? 'text-fg-secondary' : 'text-fg-muted'}`}>{description}</span>}
       </span>
       {selected && <IconCheck size={18} className="text-brand-fg" />}
     </button>
@@ -279,16 +280,21 @@ export function Choice({ selected, onClick, children, description, className = '
 }
 
 // Switching between views of the same list (Today / 7 days). Not for form input.
-export function Segmented({ options, value, onChange, className = '', label }) {
+// tone 'butter' for page-level tabs; 'neutral' for a switch repeated inside
+// rows (every bill line), so a sale doesn't fill with yellow tracks. Either way
+// the chosen option carries the yellow and the others stay grey — colour marks
+// what is selected, never what isn't.
+export function Segmented({ options, value, onChange, className = '', label, tone = 'butter' }) {
+  const track = tone === 'neutral' ? 'bg-subtle' : 'bg-brand-subtle ring-1 ring-inset ring-pressed';
   return (
-    <div role="group" aria-label={label} className={`inline-flex h-12 rounded-control bg-brand-subtle p-1 ring-1 ring-inset ring-pressed desk:h-10 ${className}`}>
+    <div role="group" aria-label={label} className={`inline-flex h-12 rounded-control p-1 desk:h-10 ${track} ${className}`}>
       {options.map(([key, text]) => {
         const on = value === key;
         return (
           <button
             key={key} type="button" aria-pressed={on} onClick={() => onChange(key)}
             className={`flex-1 whitespace-nowrap rounded-[6px] px-3 text-body-sm transition-colors ${focusRing} ${
-              on ? 'bg-card font-semibold text-fg shadow-[0_0_0_1px_rgb(234_179_8/0.45),0_1px_2px_rgb(28_25_23/0.08)]' : 'font-medium text-brand-fg hover:bg-hover hover:text-fg active:bg-pressed'
+              on ? 'bg-pressed font-semibold text-fg shadow-[0_0_0_1px_var(--color-brand),0_1px_2px_rgb(28_25_23/0.08)]' : 'font-medium text-fg-secondary hover:bg-hover hover:text-fg active:bg-pressed'
             }`}
           >
             {text}
