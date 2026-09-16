@@ -24,11 +24,11 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { supabase } from '../../lib/supabase';
+import { supabase, DEFAULT_PRICES, SIZES } from '../../lib/supabase';
 import { shopDate, shopDayStart, todayISO } from '../../lib/shopTime';
 import {
   Badge, Banner, Button, Card, Choice, EmptyState, Field, IconButton, List, ListRow, PageHeader,
-  Segmented, Sheet, Stat, TextInput,
+  Segmented, Select, Sheet, Stat, TextInput,
 } from '../../components/ui';
 import { IconCheck, IconChevron, IconClose, IconSearch } from '../../components/icons';
 
@@ -55,6 +55,10 @@ const REVERSAL_REASONS = [
   ['not_made',        'Not made yet',    true],
   ['other',           'Other',           false],
 ];
+// These three are billing mistakes, so they correct rather than only reverse:
+// the wrong line comes off with its oil returned (that perfume was never used)
+// and the right bottle goes on the same bill, taking its own oil.
+const FIX_OF = { wrong_price: 'price', wrong_size: 'size', wrong_fragrance: 'fragrance' };
 const REASON_LABEL = Object.fromEntries(
   [...REVERSAL_REASONS, ...FLAG_REASONS, ['wrong_item', 'Wrong item']].map(([k, l]) => [k, l]));
 const CAPTURE_TARGET = 60;   // below this, staff have stopped asking for numbers
@@ -651,6 +655,11 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState('');
+  // The corrected bottle, for a wrong price, size or fragrance.
+  const [fragrances, setFragrances] = useState([]);
+  const [fixFragrance, setFixFragrance] = useState('');
+  const [fixSize, setFixSize] = useState(50);
+  const [fixPrice, setFixPrice] = useState('');
 
   // The Sheet listens for Escape itself; the desktop panel needs its own.
   const closeRef = useRef(onClose);
@@ -685,6 +694,70 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
     setErr(''); setReason('');
     if (live.length === 1) { setPicked(new Set([live[0].id])); setStep('reason'); }
     else { setPicked(new Set()); setStep('select'); }
+  }
+
+  const fix = FIX_OF[reason] || null;
+  const fixing = fix && target.length === 1 ? target[0] : null;
+  const listPriceOf = (fragranceId, size) => {
+    const f = fragrances.find((x) => x.id === fragranceId);
+    return Number(f?.[size === 50 ? 'price_50' : 'price_100'] ?? DEFAULT_PRICES[size]);
+  };
+  const newPrice = Number(fixPrice) || 0;
+  const difference = fixing ? newPrice - Number(fixing.price) : 0;
+  const unchanged = fixing && fixFragrance === fixing.fragrance_id && fixSize === fixing.size_ml && difference === 0;
+
+  function pickReason(k) {
+    setReason(k);
+    if (!FIX_OF[k] || target.length !== 1) return;
+    const it = target[0];
+    setFixFragrance(it.fragrance_id);
+    setFixSize(it.size_ml);
+    setFixPrice(k === 'wrong_price' ? '' : String(listPriceOf(it.fragrance_id, it.size_ml)));
+    if (!fragrances.length) {
+      supabase.from('fragrances').select('id,name,price_50,price_100').eq('active', true).order('name')
+        .then(({ data }) => setFragrances(data || []));
+    }
+  }
+
+  // A new size or fragrance starts at its catalogue price; the owner can change it.
+  function changeFix(fragranceId, size) {
+    setFixFragrance(fragranceId); setFixSize(size);
+    setFixPrice(String(listPriceOf(fragranceId, size)));
+  }
+
+  async function correct() {
+    if (!fixing || newPrice <= 0) return;
+    setBusy(true); setErr('');
+    const { data: sess } = await supabase.auth.getSession();
+    const userId = sess?.session?.user?.id ?? null;
+    const it = fixing;
+    const listPrice = listPriceOf(fixFragrance, fixSize);
+    // One insert, so the old line never comes off without the new one going on.
+    const { error } = await supabase.from('sales').insert([
+      {
+        customer_id: it.customer_id, fragrance_id: it.fragrance_id, size_ml: it.size_ml,
+        price: -Number(it.price),
+        bill_id: it.bill_id, bill_number: it.bill_number, payment_mode: it.payment_mode,
+        list_price: it.list_price == null ? null : -Number(it.list_price),
+        offer_id: it.offer_id ?? null, price_reason: it.price_reason ?? null,
+        reverses_sale_id: it.id, reversal_reason: reason, returns_oil: true, created_by: userId,
+      },
+      {
+        customer_id: it.customer_id, fragrance_id: fixFragrance, size_ml: fixSize, price: newPrice,
+        bill_id: it.bill_id, bill_number: it.bill_number, payment_mode: it.payment_mode,
+        // Below the catalogue price is the owner's own call, recorded as such.
+        list_price: listPrice, price_reason: newPrice < listPrice ? 'owner_approved' : null,
+        created_by: userId,
+      },
+    ]);
+    if (error) { setBusy(false); setErr(plainError(error, 'nothing was changed')); return; }
+    const flagError = await resolveFlag(userId);
+    setBusy(false);
+    const pay = it.payment_mode === 'upi' ? 'UPI' : 'cash';
+    setDone(`Corrected. ${difference < 0 ? `Give back ${rupees(-difference)} ${pay}.` : difference > 0 ? `Collect ${rupees(difference)} ${pay}.` : 'No money changes hands.'}`
+      + (flagError ? ' The flag is still open — clear it with Dismiss.' : ''));
+    setStep('done');
+    onChanged();
   }
 
   function togglePick(id) {
@@ -785,7 +858,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
       {step === 'done' && <Banner tone="success" title={done} />}
 
       <div>
-        <p className="mb-1.5 text-body-sm font-semibold">{step === 'select' ? 'Choose the bottles to reverse' : 'Items'}</p>
+        <p className="mb-1.5 text-body-sm font-semibold">{step === 'select' ? 'Choose the bottles to correct' : 'Items'}</p>
         <ul className="divide-y divide-border border-y border-border">
           {displayItems.map((it) => {
             const reversed = it.is_reversal || it.was_reversed;
@@ -861,7 +934,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
             <>
               <Button tone="destructive-soft" block onClick={startCorrection}>Correct this bill</Button>
               <p className="text-center text-small text-fg-muted">
-                {live.length === 1 ? 'Reverses the bottle and takes the money off.' : 'Choose which bottles to reverse.'}
+                Fix a wrong price, size or fragrance, or take a bottle off.
               </p>
             </>
           )}
@@ -907,7 +980,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
               </div>
             )}
           </Field>
-          <Field label="Note" optional={reason !== 'other'} help="Recorded with your name. The bill itself isn’t changed.">
+          <Field label="Note" optional={reason !== 'other'} help={reason === 'wrong_price' || reason === 'wrong_item' ? 'Write what it should have been, e.g. ₹650 or 100 ml. Recorded with your name.' : 'Recorded with your name. The bill itself isn’t changed.'}>
             {(p) => <TextInput {...p} value={note} onChange={(e) => setNote(e.target.value)} placeholder={reason === 'other' ? 'What happened?' : ''} />}
           </Field>
           <div className="grid grid-cols-2 gap-2">
@@ -922,19 +995,71 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
       {/* ---- reason (owner) ---- */}
       {step === 'reason' && (
         <div className="space-y-4">
-          <Field label="Why is it being reversed?">
+          <Field label="What went wrong?">
             {() => (
               <div className="grid grid-cols-2 gap-2">
                 {REVERSAL_REASONS.map(([k, text]) => (
-                  <Choice key={k} selected={reason === k} onClick={() => setReason(k)}>{text}</Choice>
+                  <Choice key={k} selected={reason === k} onClick={() => pickReason(k)}>{text}</Choice>
                 ))}
               </div>
             )}
           </Field>
 
-          {/* Spell out where the money and the oil go — the two consequences
-              that are not obvious from the reason itself. */}
-          <div className="rounded-control bg-subtle p-3 text-body-sm">
+          {fix && target.length > 1 && (
+            <Banner tone="warning" title="Correct one bottle at a time">
+              Go back and choose only the bottle that was billed wrong.
+            </Banner>
+          )}
+
+          {fixing && (
+            <div className="space-y-3">
+              {fix === 'fragrance' && (
+                <Field label="Correct fragrance">
+                  {(p) => (
+                    <Select {...p} value={fixFragrance} onChange={(e) => changeFix(e.target.value, fixSize)}>
+                      {!fragrances.some((f) => f.id === fixFragrance) && <option value={fixFragrance}>{fixing.fragrance_name}</option>}
+                      {fragrances.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                    </Select>
+                  )}
+                </Field>
+              )}
+              {fix === 'size' && (
+                <Field label="Correct size">
+                  {() => (
+                    <Segmented
+                      label="Correct size" tone="neutral" className="w-full" value={fixSize}
+                      onChange={(s) => changeFix(fixFragrance, s)} options={SIZES.map((s) => [s, `${s} ml`])}
+                    />
+                  )}
+                </Field>
+              )}
+              <Field label={fix === 'price' ? 'Correct price' : 'Price'}>
+                {(p) => (
+                  <TextInput
+                    {...p} prefix="₹" type="tel" inputMode="numeric" value={fixPrice} autoFocus={fix === 'price'}
+                    onChange={(e) => setFixPrice(e.target.value.replace(/\D/g, ''))}
+                  />
+                )}
+              </Field>
+            </div>
+          )}
+
+          {fixing ? (
+            <div className="rounded-control bg-subtle p-3 text-body-sm">
+              <p className="font-medium tabular-nums">
+                {unchanged ? 'Choose what it should have been.' : newPrice <= 0 ? 'Type the price the customer should have paid.'
+                  : difference < 0 ? `Give back ${rupees(-difference)} ${payText}`
+                    : difference > 0 ? `Collect ${rupees(difference)} ${payText}`
+                      : 'No money changes hands'}
+              </p>
+              <p className="mt-0.5 text-small text-fg-secondary">
+                {fix === 'price' ? 'Stock doesn’t change.' : 'The wrong line’s oil goes back; the right bottle uses its own.'}
+              </p>
+            </div>
+          ) : !fix && (
+            // Spell out where the money and the oil go — the two consequences
+            // that are not obvious from the reason itself.
+            <div className="rounded-control bg-subtle p-3 text-body-sm">
             <p className="font-medium tabular-nums">{rupees(targetTotal)} comes off today’s {payText}</p>
             <p className="mt-0.5 text-small text-fg-secondary">
               {!reason ? 'The reason decides whether the oil goes back to stock.'
@@ -943,6 +1068,7 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
                   : 'The oil stays used — the perfume was already made.'}
             </p>
           </div>
+          )}
 
           {offerWarning && (
             <Banner
@@ -954,9 +1080,15 @@ function BillSheet({ bill, isOwner, flag, onClose, onChanged, variant = 'sheet' 
           )}
 
           <div className="space-y-2">
-            <Button tone="destructive" size="lg" block onClick={reverse} disabled={busy || !reason}>
-              {busy ? 'Reversing…' : `Reverse ${scope} · ${rupees(targetTotal)}`}
-            </Button>
+            {fix ? (
+              <Button tone="primary" size="lg" block onClick={correct} disabled={busy || !fixing || newPrice <= 0 || unchanged}>
+                {busy ? 'Correcting…' : fixing ? `Correct · ${rupees(fixing.price)} → ${rupees(newPrice)}` : 'Correct'}
+              </Button>
+            ) : (
+              <Button tone="destructive" size="lg" block onClick={reverse} disabled={busy || !reason}>
+                {busy ? 'Reversing…' : `Reverse ${scope} · ${rupees(targetTotal)}`}
+              </Button>
+            )}
             <Button block onClick={live.length > 1 ? () => { setReason(''); setStep('select'); } : cancel}>
               {live.length > 1 ? 'Back' : 'Cancel'}
             </Button>
