@@ -140,10 +140,12 @@ export default function Nav() {
                     : 'font-medium text-fg-muted hover:text-fg'
                 }`}
               >
-                <span className="relative">
+                {/* The active tab's icon sits on a butter pill as well as the bar,
+                    so the current screen still reads at a glance on a dim phone. */}
+                <span className={`relative rounded-full px-3 py-0.5 transition-colors ${active ? 'bg-brand-subtle ring-1 ring-inset ring-pressed' : ''}`}>
                   <Icon size={22} className={active ? 'text-brand-fg' : ''} />
                   {n > 0 && (
-                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-on-primary tabular-nums">
+                    <span className="absolute -top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-on-primary tabular-nums">
                       {n}<span className="sr-only"> {countLabel(it)}</span>
                     </span>
                   )}
