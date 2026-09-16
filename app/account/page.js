@@ -53,7 +53,7 @@ export default function Page() {
 
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-      <div className="space-y-6 desk:mx-auto desk:max-w-3xl">
+      <div className="space-y-6 desk:mx-auto desk:max-w-5xl desk:*:max-w-3xl">
         <PageHeader title="Account" back="/more" backLabel="Back to More" backPhoneOnly />
 
         <Card className="flex items-center gap-3">

@@ -170,7 +170,7 @@ export default function MessagesPage() {
 function Shell({ children, wide }) {
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-      <div className={`space-y-5 desk:mx-auto ${wide ? 'desk:max-w-5xl' : 'desk:max-w-3xl'}`}>{children}</div>
+      <div className={`space-y-5 desk:mx-auto desk:max-w-5xl ${wide ? '' : 'desk:*:max-w-3xl'}`}>{children}</div>
     </div>
   );
 }

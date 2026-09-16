@@ -225,7 +225,7 @@ export default function OffersPage() {
 function Shell({ children }) {
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-      <div className="space-y-5 desk:mx-auto desk:max-w-3xl">{children}</div>
+      <div className="space-y-5 desk:mx-auto desk:max-w-5xl desk:*:max-w-3xl">{children}</div>
     </div>
   );
 }

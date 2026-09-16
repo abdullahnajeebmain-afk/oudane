@@ -240,7 +240,7 @@ export default function InventoryPage() {
   if (mode === 'add') {
     return (
       <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-        <div className="desk:mx-auto desk:max-w-2xl">
+        <div className="desk:mx-auto desk:max-w-5xl desk:*:max-w-2xl">
           <AddFragrance onDone={() => { setMode(null); load(); }} onGoTo={goTo} />
         </div>
       </div>
@@ -249,7 +249,7 @@ export default function InventoryPage() {
   if (mode === 'loss') {
     return (
       <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-        <div className="desk:mx-auto desk:max-w-2xl">
+        <div className="desk:mx-auto desk:max-w-5xl desk:*:max-w-2xl">
           <ReportLoss
             rows={rows}
             onCancel={() => setMode(null)}
@@ -495,7 +495,7 @@ export default function InventoryPage() {
       <div className="hidden h-screen desk:flex">
         <div className="min-w-0 flex-1 overflow-y-auto p-6">
           {/* Capped so the numbers stay near the names they belong to. */}
-          <div className="mx-auto max-w-4xl space-y-5">
+          <div className="mx-auto max-w-5xl space-y-5">
             <PageHeader title="Inventory" actions={<>{lossButton}{addButton}</>} />
 
             {banners}

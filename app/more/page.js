@@ -33,7 +33,7 @@ export default function MorePage() {
 
   return (
     <div className="desk:h-screen desk:overflow-y-auto desk:p-6">
-      <div className="space-y-5 desk:mx-auto desk:max-w-3xl">
+      <div className="space-y-5 desk:mx-auto desk:max-w-5xl desk:*:max-w-3xl">
         <PageHeader title="More" />
         <List aria-label="More">
           <ListRow href="/reservations" leading={<IconReservation />} title="Reservations"

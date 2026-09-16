@@ -315,7 +315,8 @@ export function Stat({ label, value, detail, emphasis }) {
       <p className={`mt-0.5 truncate font-display font-semibold tabular-nums tracking-[-0.01em] ${emphasis ? 'text-display' : 'text-title'}`}>
         {value}
       </p>
-      {detail && <p className="truncate text-small text-fg-muted tabular-nums">{detail}</p>}
+      {/* Wraps rather than truncates: the detail explains the figure, and a side panel narrows the card. */}
+      {detail && <p className="text-small text-fg-muted tabular-nums">{detail}</p>}
     </div>
   );
 }
