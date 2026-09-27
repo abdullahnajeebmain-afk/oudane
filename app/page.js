@@ -26,7 +26,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, cleanPhone, isValidPhone, DEFAULT_PRICES, SIZES } from '../lib/supabase';
-import { priceBill, isRunning, describeOffer } from '../lib/offers';
+import { priceBill, isRunning, describeOffer, offerBlocked } from '../lib/offers';
 import { todayISO, shopNoon } from '../lib/shopTime';
 import {
   Banner, Button, Choice, EmptyState, Field, PageHeader, SectionHeader, Segmented, TextInput,
@@ -655,11 +655,15 @@ export default function BillScreen() {
       <div className="grid gap-2">
         {billOffers.map((o) => {
           const on = billOfferId === o.id;
+          // An offer with a minimum stays visible but unusable until the bill
+          // reaches it: hiding it looks like the offer does not exist, and the
+          // customer is standing there being told about it.
+          const blocked = offerBlocked(o, cart, offers);
           return (
             <Choice
-              key={o.id} selected={on}
-              onClick={() => { setBillOfferId(on ? null : o.id); setApproved(false); }}
-              description={describeOffer(o, o.fragrance_id ? fragranceName(o.fragrance_id) : null)}
+              key={o.id} selected={on && !blocked} disabled={!!blocked}
+              onClick={() => { if (!blocked) { setBillOfferId(on ? null : o.id); setApproved(false); } }}
+              description={blocked || describeOffer(o, o.fragrance_id ? fragranceName(o.fragrance_id) : null)}
             >
               {o.name}
             </Choice>

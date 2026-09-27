@@ -266,7 +266,7 @@ export function Choice({ selected, onClick, children, description, className = '
         selected
           ? 'border-brand bg-pressed text-fg shadow-[inset_0_0_0_1px_var(--color-brand)]'
           : 'border-border-input bg-card text-fg hover:bg-hover active:bg-pressed'
-      } ${className}`}
+      } disabled:cursor-not-allowed disabled:border-border disabled:bg-subtle disabled:text-fg-muted disabled:hover:bg-subtle ${className}`}
       {...rest}
     >
       <span className="min-w-0 flex-1">

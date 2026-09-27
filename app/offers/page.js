@@ -246,6 +246,7 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
   const [price, setPrice] = useState(str(initial?.price, ''));
   const [buyQty, setBuyQty] = useState(str(initial?.buy_qty, '2'));
   const [getQty, setGetQty] = useState(str(initial?.get_qty, '1'));
+  const [minSpend, setMinSpend] = useState(str(initial?.min_spend, ''));
   const [startsOn, setStartsOn] = useState((!restart && initial?.starts_on) || todayISO());
   const [endsOn, setEndsOn] = useState((!restart && initial?.ends_on) || '');
   const [busy, setBusy] = useState(false);
@@ -270,6 +271,7 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
         ? `Must be below the normal ₹${Number(normal).toLocaleString('en-IN')}.` : '',
     qty: kind === 'buy_x_get_y' && !(num(buyQty) && num(getQty)) ? 'Enter both quantities.' : '',
     dates: endsOn && endsOn < startsOn ? 'The end date is before the start date.' : '',
+    minSpend: minSpend.trim() && !num(minSpend) ? 'Enter a whole rupee amount, or leave it empty.' : '',
   };
   const hasErrors = Object.values(errors).some(Boolean);
   const show = (key) => (tried ? errors[key] : '');
@@ -288,6 +290,9 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
       price: kind === 'special_price' ? Number(price) : null,
       buy_qty: kind === 'buy_x_get_y' ? Number(buyQty) : null,
       get_qty: kind === 'buy_x_get_y' ? Number(getQty) : null,
+      // A special price is the price of that bottle, so a bill threshold
+      // would make the shelf price depend on the rest of the basket.
+      min_spend: kind === 'special_price' || !minSpend.trim() ? null : Number(minSpend),
       ...(restart && { active: true, hidden: false, ended_at: null }),
     };
     let error;
@@ -330,7 +335,11 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
   }
 
   const preview = describeOffer(
-    { kind, percent: pct, size_ml: size, price: Number(price), buy_qty: Number(buyQty), get_qty: Number(getQty) },
+    {
+      kind, percent: pct, size_ml: size, price: Number(price),
+      buy_qty: Number(buyQty), get_qty: Number(getQty),
+      min_spend: kind === 'special_price' || !minSpend.trim() ? null : Number(minSpend),
+    },
     f?.name,
   );
   const title = restart ? 'Restart offer' : initial ? 'Edit offer' : 'New offer';
@@ -417,6 +426,20 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
               )}
             </Field>
           </>
+        )}
+
+        {kind !== 'special_price' && (
+          <Field
+            label="Minimum bill" optional error={show('minSpend')}
+            help="Leave empty to apply to any bill. Checked before the discount, on normal prices."
+          >
+            {(p) => (
+              <TextInput
+                {...p} inputMode="numeric" prefix="₹" value={minSpend} onChange={numeric(setMinSpend)}
+                placeholder="2000" className="desk:max-w-48"
+              />
+            )}
+          </Field>
         )}
 
         <div className="grid grid-cols-2 gap-3 desk:max-w-md">
