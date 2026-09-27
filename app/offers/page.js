@@ -26,6 +26,7 @@ import { IconPlus } from '../../components/icons';
 
 const KINDS = [
   ['bill_percent', '% off the bill', 'Every bottle in the bill'],
+  ['bill_amount', '₹ off the bill', 'A flat amount off the total'],
   ['special_price', 'Special price', 'One fragrance and size'],
   ['buy_x_get_y', 'Buy X get Y', 'Pairs bottles of the same size'],
 ];
@@ -241,6 +242,7 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
   const [kind, setKind] = useState(initial?.kind || 'bill_percent');
   const [name, setName] = useState(initial?.name || '');
   const [percent, setPercent] = useState(str(initial?.percent, '10'));
+  const [amount, setAmount] = useState(str(initial?.amount, ''));
   const [fragranceId, setFragranceId] = useState(initial?.fragrance_id || '');
   const [size, setSize] = useState(Number(initial?.size_ml) || 50);
   const [price, setPrice] = useState(str(initial?.price, ''));
@@ -264,7 +266,10 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
 
   const errors = {
     name: !name.trim() ? 'Enter a name customers will recognise.' : '',
-    percent: kind !== 'special_price' && !(pct > 0 && pct <= 100) ? 'Enter a percent between 1 and 100.' : '',
+    percent: kind !== 'special_price' && kind !== 'bill_amount' && !(pct > 0 && pct <= 100) ? 'Enter a percent between 1 and 100.' : '',
+    amount: kind === 'bill_amount' && !num(amount) ? 'Enter the amount to take off.'
+      : kind === 'bill_amount' && minSpend.trim() && Number(amount) >= Number(minSpend)
+        ? 'The discount must be less than the minimum bill.' : '',
     fragrance: kind === 'special_price' && !fragranceId ? 'Choose the fragrance.' : '',
     price: kind === 'special_price' && !num(price) ? 'Enter the special price.'
       : kind === 'special_price' && normal && Number(price) >= Number(normal)
@@ -284,8 +289,9 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
     // edit that changes the kind can't leave the old kind's values behind.
     const row = {
       name: name.trim(), kind, starts_on: startsOn, ends_on: endsOn || null,
-      percent: kind === 'special_price' ? null : pct,
-      fragrance_id: kind === 'bill_percent' ? null : (fragranceId || null),
+      percent: kind === 'special_price' || kind === 'bill_amount' ? null : pct,
+      amount: kind === 'bill_amount' ? Number(amount) : null,
+      fragrance_id: kind === 'bill_percent' || kind === 'bill_amount' ? null : (fragranceId || null),
       size_ml: kind === 'special_price' ? size : null,
       price: kind === 'special_price' ? Number(price) : null,
       buy_qty: kind === 'buy_x_get_y' ? Number(buyQty) : null,
@@ -337,7 +343,7 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
   const preview = describeOffer(
     {
       kind, percent: pct, size_ml: size, price: Number(price),
-      buy_qty: Number(buyQty), get_qty: Number(getQty),
+      buy_qty: Number(buyQty), get_qty: Number(getQty), amount: Number(amount),
       min_spend: kind === 'special_price' || !minSpend.trim() ? null : Number(minSpend),
     },
     f?.name,
@@ -370,6 +376,12 @@ function OfferForm({ initial, mode = initial ? 'edit' : 'new', fragrances, canMa
         {kind === 'bill_percent' && (
           <Field label="Percent off every bottle" error={show('percent')} help="Staff choose this offer on the bill.">
             {(p) => <TextInput {...p} inputMode="numeric" value={percent} onChange={numeric(setPercent)} suffix="%" className="desk:max-w-48" />}
+          </Field>
+        )}
+
+        {kind === 'bill_amount' && (
+          <Field label="Amount off the bill" error={show('amount')} help="Split across the bottles in proportion to their price.">
+            {(p) => <TextInput {...p} inputMode="numeric" prefix="₹" value={amount} onChange={numeric(setAmount)} placeholder="200" className="desk:max-w-48" />}
           </Field>
         )}
 
