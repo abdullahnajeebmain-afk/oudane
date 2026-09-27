@@ -14,6 +14,7 @@
 
 import { after } from 'next/server';
 import { handleInbound } from '../../../lib/waBot';
+import { getSupabaseAdmin } from '../../../lib/supabaseAdmin';
 
 // The button flow is fast. Raise this when the Phase 2 classifier lands, since
 // after() runs inside the route's budget.
@@ -39,6 +40,43 @@ export async function GET(request) {
   return new Response('Forbidden', { status: 403 });
 }
 
+// One row per change in the payload — a message, a delivery receipt, or
+// anything else Meta adds later. kind, phone and the message id are pulled out
+// so a disputed line can be found without digging through JSON.
+async function logWebhook(body) {
+  const rows = [];
+  for (const entry of body?.entry || []) {
+    for (const change of entry?.changes || []) {
+      const v = change?.value;
+      if (!v) continue;
+      const messages = v.messages || [];
+      const statuses = v.statuses || [];
+      if (messages.length) {
+        messages.forEach((m) => rows.push({
+          kind: 'message', phone: m.from ?? null, wa_message_id: m.id ?? null, payload: change,
+        }));
+      } else if (statuses.length) {
+        statuses.forEach((s) => rows.push({
+          kind: 'status', phone: s.recipient_id ?? null, wa_message_id: s.id ?? null, payload: change,
+        }));
+      } else {
+        rows.push({ kind: null, phone: null, wa_message_id: null, payload: change });
+      }
+    }
+  }
+  if (!rows.length) return;
+
+  try {
+    const db = getSupabaseAdmin();
+    await db.from('wa_webhook_log').insert(rows);
+    // Rows are only useful while the thing being debugged is recent. No
+    // scheduler on the free tier, so it happens here, rarely.
+    if (Math.random() < 0.02) await db.rpc('purge_wa_webhook_log');
+  } catch (e) {
+    console.error('[whatsapp] webhook log failed:', e?.message || e);
+  }
+}
+
 export async function POST(request) {
   let body = null;
   try {
@@ -48,6 +86,11 @@ export async function POST(request) {
     // retried forever.
     return new Response('OK', { status: 200 });
   }
+
+  // Keep what Meta actually sent, before the app's own reading of it
+  // (migration 020). Logging must never stop a reply going out, so it runs in
+  // after() and swallows its own errors.
+  after(() => logWebhook(body));
 
   for (const entry of body?.entry || []) {
     for (const change of entry?.changes || []) {
