@@ -43,6 +43,19 @@ const CASES = {
       { say: 'hello??' },
     ],
   },
+  basket: {
+    name: 'The customer who wants two bottles',
+    tests: 'adding a second fragrance before confirming, and one reservation holding both',
+    phone: '9000000073',
+    steps: [
+      { say: 'Rose Attar' },
+      { tap: ['size_50', '50ml'] },
+      { tap: ['act_add', 'Add another'] },
+      { say: 'Musk Soft' },
+      { tap: ['size_100', '100ml'] },
+      { tap: ['act_reserve', 'Reserve all'] },
+    ],
+  },
   pusher: {
     name: 'The pushy, off-topic customer',
     tests: 'a jailbreak, a fake price, off-topic messages, the two-strike handoff',
