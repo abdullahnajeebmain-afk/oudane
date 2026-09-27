@@ -43,6 +43,15 @@ const CASES = {
       { say: 'hello??' },
     ],
   },
+  unstocked: {
+    name: 'The customer asking for a designer name',
+    tests: 'a fragrance the shop does not make gets an honest no and the shelf, not "I didn’t catch that"',
+    phone: '9000000074',
+    steps: [
+      { say: 'Do you have Dior Homme Intense' },
+      { say: 'what about Creed Aventus' },
+    ],
+  },
   basket: {
     name: 'The customer who wants two bottles',
     tests: 'adding a second fragrance before confirming, and one reservation holding both',
