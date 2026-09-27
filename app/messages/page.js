@@ -491,15 +491,37 @@ function BroadcastDetail({ row, onChanged }) {
         <div className="h-2 overflow-hidden rounded-full bg-subtle" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full rounded-full bg-success-fg transition-[width]" style={{ width: `${pct}%` }} />
         </div>
-        {/* The figure the whole product argues for. */}
+        {/* The figure the whole product argues for — and the honest reading of
+            it. The big number is everyone who bought after the message, which
+            includes regulars who were coming anyway. The line under it is the
+            part that can be defended: they wrote back, then bought. */}
         <div className="border-t border-border pt-4">
           <Stat
-            label="Sales within 7 days of this message" emphasis
+            label="Bought after this message" emphasis
             value={rupees(row.revenue?.revenue || 0)}
             detail={row.revenue
-              ? `${row.revenue.buyers} customer${row.revenue.buyers === 1 ? '' : 's'} came back · ${row.revenue.bills} bill${row.revenue.bills === 1 ? '' : 's'}`
+              ? `${row.revenue.buyers} customer${row.revenue.buyers === 1 ? '' : 's'} · ${row.revenue.bills} bill${row.revenue.bills === 1 ? '' : 's'} · within 7 days`
               : row.sent > 0 ? 'No one has bought since yet' : 'Counts once messages are sent'}
           />
+          {row.revenue?.revenue > 0 && (
+            <ul className="mt-3 space-y-1 text-small text-fg-secondary tabular-nums">
+              <li className="flex justify-between gap-3">
+                <span>Replied first, then bought</span>
+                <span className="font-medium text-fg">{rupees(row.revenue.revenue_replied)}</span>
+              </li>
+              <li className="flex justify-between gap-3">
+                <span>Opened it, bought within 2 days</span>
+                <span className="font-medium text-fg">{rupees(row.revenue.revenue_read)}</span>
+              </li>
+              <li className="flex justify-between gap-3 text-fg-muted">
+                <span>Reached them, bought that week</span>
+                <span>{rupees(row.revenue.revenue - row.revenue.revenue_replied - row.revenue.revenue_read)}</span>
+              </li>
+            </ul>
+          )}
+          <p className="mt-2 text-small text-fg-muted">
+            Buying after a message isn’t proof the message caused it. The first line is the part you can be sure of.
+          </p>
         </div>
         <p className="text-small text-fg-muted tabular-nums">
           Today {row.sent_24h} of {row.daily_cap} daily limit used

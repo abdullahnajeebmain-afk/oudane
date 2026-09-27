@@ -166,7 +166,7 @@ export default function SalesPage() {
       supabase.from('v_open_flags').select('*'),
       supabase.from('fragrances').select('id', { count: 'exact', head: true }).eq('active', true),
       // Sales credited to a broadcast (migration 016). Owner-only under RLS.
-      owner ? supabase.from('v_broadcast_sales').select('sale_id,customer_id,price').gte('sold_at', since) : Promise.resolve({ data: [] }),
+      owner ? supabase.from('v_broadcast_sales').select('sale_id,customer_id,price,tier').gte('sold_at', since) : Promise.resolve({ data: [] }),
     ]);
 
     if (salesRes.error) {
@@ -377,9 +377,13 @@ export default function SalesPage() {
 
   // Range figures on the same card as everything else. They follow the range
   // picker above them and are hidden while a filter is on.
+  // Two numbers, not one: everything bought after a message, and the part that
+  // replied first. The second is the one that isn't just a regular who was
+  // coming anyway (migration 023).
   const broadcastTotal = {
     revenue: broadcastSales.reduce((s, r) => s + Number(r.price), 0),
     buyers: new Set(broadcastSales.map((r) => r.customer_id)).size,
+    replied: broadcastSales.filter((r) => r.tier === 'replied').reduce((s, r) => s + Number(r.price), 0),
   };
 
   const rangeCards = isOwner && status === 'ready' && !onlyFlagged && !modeFilter && rows.length > 0 ? (
@@ -388,11 +392,11 @@ export default function SalesPage() {
           Tinted only when there is some — yellow on ₹0 points at nothing. */}
       <Card className={broadcastTotal.revenue > 0 ? 'border-brand/40! bg-brand-subtle!' : ''}>
         <Stat
-          label="From broadcasts"
+          label="Bought after a message"
           value={rupees(broadcastTotal.revenue)}
-          detail={broadcastTotal.buyers
-            ? `${broadcastTotal.buyers} came back`
-            : 'Within 7 days of a message'}
+          detail={broadcastTotal.revenue > 0
+            ? `${rupees(broadcastTotal.replied)} of it replied first`
+            : 'Within 7 days of a broadcast'}
         />
       </Card>
       <Card

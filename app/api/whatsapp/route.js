@@ -77,6 +77,24 @@ async function logWebhook(body) {
   }
 }
 
+// delivered and read, written onto the broadcast row the message came from.
+// Meta sends a status per message and repeats them, so each column is only
+// written once — the first timestamp is the true one.
+async function recordReceipts(statuses) {
+  try {
+    const db = getSupabaseAdmin();
+    for (const s of statuses) {
+      const column = s.status === 'read' ? 'read_at' : s.status === 'delivered' ? 'delivered_at' : null;
+      if (!column || !s.id) continue;
+      const at = s.timestamp ? new Date(Number(s.timestamp) * 1000).toISOString() : new Date().toISOString();
+      await db.from('broadcast_recipients')
+        .update({ [column]: at }).eq('wa_message_id', s.id).is(column, null);
+    }
+  } catch (e) {
+    console.error('[whatsapp] receipt failed:', e?.message || e);
+  }
+}
+
 export async function POST(request) {
   let body = null;
   try {
@@ -95,7 +113,10 @@ export async function POST(request) {
   for (const entry of body?.entry || []) {
     for (const change of entry?.changes || []) {
       const value = change?.value;
-      // statuses payloads are delivery receipts, not messages.
+      // Delivery receipts. "Read" is what separates a message that landed from
+      // one someone actually looked at, which is what broadcast revenue is
+      // graded on (migration 023).
+      if (value?.statuses?.length) after(() => recordReceipts(value.statuses));
       if (!value?.messages?.length) continue;
 
       after(async () => {
